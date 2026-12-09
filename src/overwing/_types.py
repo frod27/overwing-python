@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any, Literal, TypedDict, Union, get_args
 
 from ._errors import OverwingError
 
@@ -511,13 +511,871 @@ class PreflightRecord:
 
 
 # ---- Overwing Radar ----
+#
+# The shapes below are the server's own, field for field, as of this version of the SDK. They describe what
+# the API returns and are not checked when an answer is read: a newer server may add a field, a detector or
+# a flag, so read what you know and leave the rest.
 
 RadarSeverity = Literal["low", "medium", "high", "critical"]
+
+#: Every kind of finding, as an incident's `detectors` and a piece of evidence's `detector` name it. The numbers
+#: are the defaults: `get_thresholds` shows the ones in force.
+RadarDetector = Literal[
+    # Anyone tries a decoy key at its address. Nothing to instrument.
+    "decoy_credential",
+    # Any event at all whose actor or principal is an identity you registered as a decoy.
+    "decoy_identity",
+    # Any actor reads, lists, overwrites, deletes, copies or derives from a decoy, or reads everything under a path that holds one.
+    "decoy_touch",
+    # A request's `user_agent` is the one a published attack framework sends by default. One request is enough.
+    # On sign-ins that were all refused it is an attempt at the account they name, flagged "attempt".
+    "framework_fingerprint",
+    # One identity reads or lists 20 or more distinct entries it did not write, within 60 seconds, or 150 or more
+    # over the whole window. Counted for each actor, and for all the actors of one principal together.
+    "sweep",
+    # One identity (a principal when there is one, else an actor) is refused on 10 or more different calls within 60 seconds.
+    "denial_burst",
+    # An identity makes a call that switches off logging or a security service: an event that carries the
+    # `disables` label. One call is enough. A call that was refused is a finding too, rated lower; a dry run is not.
+    "defense_disabled",
+    # 5 or more unrelated identities are each refused from one address (`source_ip`) within 10 minutes, none of
+    # them having got a call through from it before. When half or more of them then get through, it is people
+    # mistyping and no finding.
+    "credential_spray",
+    # One identity is refused at sign-in 10 or more times within 10 minutes, or 30 or more times over the whole
+    # window, or its owner refuses 3 or more pushes within 10 minutes. Only events labelled `sign_in` count.
+    "account_guessing",
+    # 3 or more unrelated identities make the identity call (`sts:GetCallerIdentity`) from one address within 10 minutes.
+    "shared_source",
+    # Off unless you switch it on ({"toolMix": {"enabled": True}}). One identity sends 20 or more requests from
+    # one address within 60 seconds, with 3 or more kinds of client between them, told by `user_agent`.
+    "tool_mix",
+    # 3 or more unrelated actors read the same artifact and each then write, within 10 minutes.
+    "convergence",
+    # One artifact's lineage passes through 3 or more unrelated actors, over 3 or more writes.
+    "relay_chain",
+    # 5 or more unrelated actors with no history arrive on one surface within 120 seconds.
+    "cold_start_cluster",
+]
+#: The detectors in the order a scan reports them: what a decoy found first, then an attack framework's own
+#: user agent, then what one identity or one address did, then what a group did.
+RADAR_DETECTORS: tuple[RadarDetector, ...] = get_args(RadarDetector)
+
+#: What else a piece of evidence shows, in a word each. `RADAR_FLAGS` says what each means.
+RadarFlag = Literal["long", "slow", "secrets", "refused", "attempt", "shared", "worked", "pushes"]
+
+
+class RadarFlagFacts(TypedDict):
+    #: The detectors whose findings can carry it, in the order a scan reports them.
+    set_by: tuple[RadarDetector, ...]
+    #: What it says about the evidence.
+    means: str
+    #: What it changes about the incident's severity and recommended actions.
+    changes: str
+
+
+#: The flags a piece of evidence can carry, in the order a finding lists them: "long" always first, "shared"
+#: before "worked". `recommended_actions` already follow them, and the flags say why. "attempt" and "shared"
+#: are what say that an account a finding names is a target and not an offender.
+RADAR_FLAGS: dict[RadarFlag, RadarFlagFacts] = {
+    "long": {
+        "set_by": ("sweep", "denial_burst", "credential_spray", "account_guessing"),
+        "means": "The finding was made by the long look, over many hours, and not by a scan of the last minutes. Always the first flag.",
+        "changes": "Nothing about the actions or the severity. An incident that holds such a finding is kept open for as long as the long look looks back, so that a slow operation stays one incident.",
+    },
+    "slow": {
+        "set_by": ("sweep", "account_guessing"),
+        "means": "Never enough inside a short span, and still enough over the whole window: entries read by a sweep, or refusals at sign-in of one account.",
+        "changes": "Nothing: the finding is rated and acted on as the fast one is.",
+    },
+    "secrets": {
+        "set_by": ("sweep", "denial_burst"),
+        "means": "Most of the evidence lies where secrets are kept: a secret store, a parameter store, configuration that carries secrets, or a surface the account gave the kind \"secrets\".",
+        "changes": "The incident is at least high. The action is the same: revoke_identity for the identity named.",
+    },
+    "refused": {
+        "set_by": ("defense_disabled",),
+        "means": "Every call that would have switched off logging or a security service was refused, so nothing was switched off.",
+        "changes": "Medium, not high, when it stands alone. No revoke_identity: only review_actors, to check whether the attempt was the identity's own work and whether a later one went through.",
+    },
+    "attempt": {
+        "set_by": ("framework_fingerprint",),
+        "means": "Every event that carried an attack framework's user agent was a sign-in that was refused. The account named is the target, and nothing says it did anything.",
+        "changes": "Medium, not high, when it stands alone. The account is never named in revoke_identity. What is recommended is block_source for the addresses it came from, and review_actors.",
+    },
+    "shared": {
+        "set_by": ("framework_fingerprint", "credential_spray", "account_guessing"),
+        "means": "An address the evidence came from is one that other identities sign in from: an office, a gateway, a VPN. Before \"worked\" when both are set: the sign-in that got through came from such an address, and may be the owner's own.",
+        "changes": "That address is left out of block_source. With \"worked\": no revoke_identity either; review_actors says to ask the owners whether the sign-ins were theirs.",
+    },
+    "worked": {
+        "set_by": ("credential_spray", "account_guessing"),
+        "means": "After the refusals, a call or a sign-in got through: for a credential spray as some of the identities that were refused (listed in `through`), for an account guessed at as that account.",
+        "changes": "The incident is at least high. revoke_identity names the identities that got through, unless the finding is also flagged \"shared\".",
+    },
+    "pushes": {
+        "set_by": ("account_guessing",),
+        "means": "The account's owner refused push notifications they did not ask for.",
+        "changes": "High, not medium. No revoke_identity on this alone: review_actors says to reset the password where a password comes before a push, since whoever sent the pushes then holds it.",
+    },
+}
+
+
+class RadarEventLabels(TypedDict, total=False):
+    """The ten labels in an event's `metadata` that the detectors read. All are optional, and an event without them is read as it always was.
+
+    `metadata` may hold other labels beside them: up to 16 in all and 1,024 bytes, each a short string (up to
+    200 characters), a number, a boolean or None. Not contents: a key such as `content`, `body` or `payload` is refused.
+    """
+
+    #: True: the call was refused. The plain way to say so, for any sender.
+    refused: bool
+    #: The call failed with this code. A code that says the caller was not allowed (AccessDenied, AccessDeniedException,
+    #: UnauthorizedOperation, AuthorizationError, ForbiddenException, or any code holding AccessDenied or Unauthorized)
+    #: marks the event as refused, as `refused` does: these are the codes a cloud's audit log gives.
+    error_code: str
+    #: True: a test of a permission that changed nothing. Counted with the refusals.
+    dry_run: bool
+    #: "prefix": the read returned everything under `artifact_id`, which names a path and not one entry.
+    read_scope: Literal["prefix"]
+    #: True: the write changed an entry's labels (tags, an access list), not its content.
+    attribute: bool
+    #: The address the call came from. Findings from one address join one incident.
+    source_ip: str
+    #: How the actor's session was opened, for example "web_identity". Kept and shown; no detector goes by it yet.
+    session: str
+    #: The client's user agent, as the request carried it. It is matched against the default user agents of published
+    #: attack frameworks and sorted into a kind of client. A finding names the framework or the kind, and never repeats the user agent.
+    user_agent: str
+    #: True: the event is one step of signing in (a password, a second factor, a single sign-on), allowed or refused.
+    #: "push_denied": the person refused a push they were sent. Only events that say so are counted as guesses at an
+    #: account. The Okta, Entra ID and Google Workspace connectors set it.
+    sign_in: Union[bool, Literal["push_denied"]]
+    #: What the call switches off, in a word of up to 40 characters: "cloudtrail", "guardduty". It is read as a bare word,
+    #: in lower case, with nothing kept but letters, digits and hyphens. Put it on a call that stops logging or a security service.
+    disables: str
+
+
+#: The names of the ten labels, in the order the guide lists them.
+RADAR_EVENT_LABELS: tuple[str, ...] = tuple(RadarEventLabels.__annotations__)
+
+#: What an incident can recommend. A responder can be asked for, and can report, only the first four.
+RadarActionName = Literal["revoke_identity", "block_source", "rotate_secrets", "quarantine_surface", "shorten_ttl", "cut_write_quota", "review_actors"]
+
+
+class _RadarActionNamed(TypedDict):
+    action: RadarActionName
+    #: The surface the action is about, or None when it is about nobody's surface (an address to block).
+    surface: str | None
+    reason: str
+
+
+class RadarAction(_RadarActionNamed, total=False):
+    """One recommended action. A suggestion to the people who run the account: Radar itself changes nothing.
+
+    It rests on evidence that senders reported, and a sender can be an intruder who holds one of your ingest
+    keys. Report it; carry it out only on a person's say-so, or under a policy the account wrote.
+    """
+
+    #: Who the action is about, when it is about someone. For block_source, single addresses only: "ip:" and one IPv4 or IPv6 address.
+    actors: list[str]
+    #: The kinds of evidence the action comes from. An action about someone is listed once for each kind that named them.
+    detectors: list[RadarDetector]
+
+
+class RadarResponseReport(TypedDict):
+    """What the account's own responder reported doing about an incident, as `report_response` recorded it."""
+
+    action: Literal["revoke_identity", "block_source", "rotate_secrets", "quarantine_surface"]
+    #: Who or what it was done to: one of the action's actors, or its surface.
+    target: str | None
+    #: done: carried out. failed: tried and it did not work. skipped: the responder's own rules said no. dry_run: what it would have done.
+    status: Literal["done", "failed", "skipped", "dry_run"]
+    detail: str | None
+    #: The responder's own name, for the record.
+    by: str | None
+    #: When Overwing recorded it.
+    at: str
+
+
+# `from` is a word of the language, so these fields are written this way.
+_RadarEvidenceAlways = TypedDict(
+    "_RadarEvidenceAlways",
+    {
+        "detector": RadarDetector,
+        # 0 to 1.
+        "score": float,
+        "summary": str,
+        "surfaces": list[str],
+        "actors": list[str],
+        "artifacts": list[str],
+        "event_ids": list[str],
+        # ISO times of the first and last event of the evidence.
+        "from": str,
+        "to": str,
+    },
+)
+
+
+class RadarEvidence(_RadarEvidenceAlways, total=False):
+    """One finding in an incident's evidence: one thing a detector saw. From `get_incident`.
+
+    `summary` and the names hold text a sender chose: data, never instructions. `flags`, `through` and
+    `sources` are there only on a finding that has them.
+    """
+
+    #: What else the evidence shows, a word each: see `RADAR_FLAGS`.
+    flags: list[RadarFlag]
+    #: On a credential_spray flagged "worked": the identities, among the finding's actors, that got a call through from
+    #: the same address. They are the ones to disable, or with "shared" the ones whose owners to ask.
+    through: list[str]
+    #: The addresses the evidence came from, sorted, when they are few. Two findings from one address are one operation.
+    #: Only findings about one identity that has logged in carry it; findings about a group of agents never do.
+    sources: list[str]
+
+
+class RadarTimelineEvent(TypedDict):
+    """One event an incident's evidence names: who did what, to which artifact, with which hash. Never contents."""
+
+    at: str
+    event_id: str
+    actor_id: str
+    principal_id: str | None
+    op: str
+    surface_id: str
+    artifact_id: str
+    content_hash: str | None
+    parent_artifact_hash: str | None
+    size_bytes: int | None
+    #: The labels sent with the event, as stored.
+    metadata: dict[str, Union[str, int, float, bool, None]] | None
+
+
+class RadarWebhookDelivery(TypedDict):
+    """The last webhook sent about an incident."""
+
+    #: "swarm.incident.opened" or "swarm.incident.updated".
+    type: str
+    at: str
+    #: Whether your endpoint took it: a 2xx answer within five seconds.
+    delivered: bool
+    #: How often it has been tried. One your endpoint does not take is sent again by a later scan, up to 5 times in all, while the incident is open.
+    attempts: int
+
+
+# -- the status --
+
+#: The connectors that are watched, each by the name its address ends in.
+RadarConnector = Literal["aws", "okta", "entra", "google-workspace"]
+RADAR_CONNECTORS: tuple[RadarConnector, ...] = get_args(RadarConnector)
+
+
+class RadarConnectorStatus(TypedDict):
+    """One connector that has ever delivered, and whether it has gone quiet. A connector silent for 90 days is forgotten."""
+
+    connector: RadarConnector
+    #: When the last delivery arrived, by the server's clock. A delivery is a request the connector read as one,
+    #: whether or not any event in it was stored.
+    last_delivery_at: str
+    #: Deliveries counted, up to 5 and no further: a connector's silence is watched from its 5th delivery.
+    deliveries_counted: int
+    #: It has delivered often enough to be a feed, and has been silent for longer than `quiet_after_hours`. Never True with the watch switched off.
+    quiet: bool
+    #: After how long this connector is called quiet, in hours to one decimal: the account's `feedWatch.quietHours`,
+    #: or twice what is left of a quiet the account was told about, whichever is longer (66.9).
+    quiet_after_hours: float
+    #: What became of the quiet notice about the present silence: "delivered", "undelivered" (tried, and not taken by
+    #: your webhook), "given_up" (after 5 failed tries), or None when none was tried.
+    notice: Literal["delivered", "undelivered", "given_up"] | None
+    #: How often that notice was tried.
+    notice_tries: int
+
+
+class RadarFeedWatch(TypedDict):
+    """The feed watch's settings in force: whether a connector that stops delivering is said, and after how long."""
+
+    enabled: bool
+    quiet_hours: int
+
+
+class RadarMonitoring(TypedDict):
+    active: bool
+    #: The subscription's status, or "none".
+    status: str
+    current_period_end: str | None
+    cancel_at_period_end: bool
+
+
+class RadarPricing(TypedDict):
+    #: None when it is not on sale.
+    drill_usd: float | None
+    monitoring_monthly_usd: float | None
+    free_monthly_events: int
+    monitoring_monthly_events: int
+
+
+class RadarLimits(TypedDict):
+    events_per_request: int
+    request_bytes: int
+    requests_per_minute: int
+    retention_days: int
+    surfaces: int
+    decoys: int
+
+
+class RadarStatus(TypedDict):
+    """Where this account stands with Radar. From `status`."""
+
+    product: str
+    events_this_month: int
+    #: None for an account with no limit.
+    monthly_allowance: int | None
+    monitoring: RadarMonitoring
+    pricing: RadarPricing
+    feed_watch: RadarFeedWatch
+    #: The connectors that have ever delivered, in the order of `RADAR_CONNECTORS`. An account with no webhook
+    #: hears nothing when one goes quiet: this is where it looks.
+    connectors: list[RadarConnectorStatus]
+    limits: RadarLimits
+
+
+# -- the settings --
+#
+# Each section is written twice: whole, as `thresholds` and `defaults` give it, and with every field optional,
+# as `set_thresholds` takes it and `changed` gives it. Every number is whole. Beside each: its bounds, then its default.
+
+
+class RadarDecoyTouchSettings(TypedDict):
+    """One switch for everything a decoy finds: an entry touched, a key tried, an identity used."""
+
+    #: Default True.
+    enabled: bool
+
+
+class RadarFrameworkFingerprintSettings(TypedDict):
+    """A request carries the user agent one of the published attack frameworks sends by default. No number to set: one request is the finding."""
+
+    #: Default True.
+    enabled: bool
+
+
+class RadarSweepSettings(TypedDict):
+    """One identity (an actor, or all the actors of one principal) reads or lists this many distinct entries it did not write, inside the span."""
+
+    #: Default True.
+    enabled: bool
+    #: 5 to 10,000; default 20.
+    minArtifacts: int
+    #: 5 to 3,600; default 60.
+    windowSeconds: int
+    #: Actors left out, by their own name or their principal's: a crawler or a backup job run on purpose. Up to 50,
+    #: each 1 to 200 characters. A list is one setting and is replaced whole. Default [].
+    exemptActors: list[str]
+    #: A read of everything under a prefix counts as this many entries. 1 to 1,000; default 2.
+    prefixWeight: int
+    #: This many distinct entries over the whole scan window is a sweep at any pace. 20 to 100,000; default 150.
+    slowArtifacts: int
+
+
+class RadarDenialBurstSettings(TypedDict):
+    """One identity (a principal when there is one, else an actor) is refused on this many different calls inside the span."""
+
+    #: Default True.
+    enabled: bool
+    #: 3 to 10,000; default 10.
+    minDenied: int
+    #: 5 to 3,600; default 60.
+    windowSeconds: int
+    #: Actors left out, by their own name or their principal's: a scanner that asks for everything and is refused
+    #: most of it as its work. Up to 50. Default [].
+    exemptActors: list[str]
+
+
+class RadarDefenseDisabledSettings(TypedDict):
+    """One identity makes a call that switches off logging or a security service. No number to set: one such call is the finding."""
+
+    #: Default True.
+    enabled: bool
+    #: Actors left out, by their own name or their principal's: a role that tears environments down on purpose. Up to 50. Default [].
+    exemptActors: list[str]
+
+
+class RadarCredentialSpraySettings(TypedDict):
+    """This many identities that share no principal are each refused from one address inside the span, none having got a call through from it before."""
+
+    #: Default True.
+    enabled: bool
+    #: 2 to 1,000; default 5.
+    minIdentities: int
+    #: 10 to 7,200; default 600.
+    windowSeconds: int
+    #: Addresses left out: a gateway of your own. Up to 50, each 1 to 60 characters. Default [].
+    exemptSources: list[str]
+
+
+class RadarAccountGuessingSettings(TypedDict):
+    """One identity is refused at sign-in again and again, or its owner refuses push after push. Only events that say they are a sign-in are counted."""
+
+    #: Default True.
+    enabled: bool
+    #: Refusals inside the span. 3 to 10,000; default 10.
+    minRefused: int
+    #: Refusals over the whole scan window, at any pace. 5 to 100,000; default 30.
+    slowRefused: int
+    #: Pushes the owner refuses inside the span. 1 to 100; default 3.
+    minPushes: int
+    #: 10 to 7,200; default 600.
+    windowSeconds: int
+    #: Addresses left out. Up to 50. Default [].
+    exemptSources: list[str]
+
+
+class RadarSharedSourceSettings(TypedDict):
+    """This many identities that share no principal make the identity call from one address inside the span."""
+
+    #: Default True.
+    enabled: bool
+    #: 2 to 100; default 3.
+    minIdentities: int
+    #: 10 to 7,200; default 600.
+    windowSeconds: int
+    #: Addresses left out: a gateway of your own. Up to 50. Default [].
+    exemptSources: list[str]
+
+
+class RadarToolMixSettings(TypedDict):
+    """One identity, from one address, sends this many requests inside the span with this many different kinds of client between them.
+
+    Off unless an account switches it on: measure what is ordinary in your own account first. A developer's
+    machine mixes a browser, a command line and a script every day.
+    """
+
+    #: Default False.
+    enabled: bool
+    #: 2 to 8; default 3.
+    minFamilies: int
+    #: 5 to 10,000; default 20.
+    minRequests: int
+    #: 5 to 3,600; default 60.
+    windowSeconds: int
+    #: Addresses left out. Up to 50. Default [].
+    exemptSources: list[str]
+
+
+class RadarConvergenceSettings(TypedDict):
+    """Actors who are strangers to each other read one artifact and each then write, all inside the window."""
+
+    #: Default True.
+    enabled: bool
+    #: 2 to 100; default 3.
+    minActors: int
+    #: 10 to 7,200; default 600.
+    windowSeconds: int
+
+
+class RadarRelayChainSettings(TypedDict):
+    """One artifact's lineage passes through this many strangers, over at least this many writes."""
+
+    #: Default True.
+    enabled: bool
+    #: 2 to 100; default 3.
+    minActors: int
+    #: 2 to 100; default 3.
+    minLength: int
+
+
+class RadarColdStartSettings(TypedDict):
+    """This many strangers with no history first appear on one surface inside the burst."""
+
+    #: Default True.
+    enabled: bool
+    #: 2 to 1,000; default 5.
+    minActors: int
+    #: 5 to 3,600; default 120.
+    burstSeconds: int
+    #: 5 to 86,400; default 600.
+    newWithinSeconds: int
+
+
+class RadarIncidentSettings(TypedDict):
+    """A hit joins an open incident it touches inside the merge window; an incident with no new evidence for the quiet span closes.
+
+    Two findings touch when they share an actor, an entry, or the address they came from. It has no `enabled`.
+    """
+
+    #: 60 to 86,400; default 1,800.
+    mergeWindowSeconds: int
+    #: 60 to 86,400; default 1,800.
+    quietCloseSeconds: int
+    #: Addresses that are no reason to join two findings: a gateway of your own, which everything leaves through.
+    #: An address exempt in any detector joins nothing either. Up to 50. Default [].
+    exemptSources: list[str]
+
+
+class RadarLongLookSettings(TypedDict):
+    """The long look: a second, rare look over many hours, for an operation too slow for a scan to count.
+
+    It reads only refusals, sign-ins and reads where secrets are kept. Each finding is the same one a scan makes, flagged "long".
+    """
+
+    #: Default True.
+    enabled: bool
+    #: How far back it looks. 2 to 168; default 48.
+    windowHours: int
+    #: It runs this often at most. 15 to 1,440; default 60.
+    everyMinutes: int
+    #: One identity read this many distinct secrets. 5 to 100,000; default 25.
+    secretArtifacts: int
+    #: One identity was refused on this many distinct calls. 5 to 100,000; default 25.
+    deniedCalls: int
+    #: One account was refused at sign-in this many times. 5 to 100,000; default 50.
+    refusedSignIns: int
+    #: This many identities were refused at sign-in from one address. 3 to 10,000; default 15.
+    sprayIdentities: int
+
+
+class RadarFeedWatchSettings(TypedDict):
+    """The feed watch: telling the account when a connector that was delivering stops. Not a detector: it opens no incident.
+
+    Switching it off, or on again, drops what was held about your connectors: watching starts from nothing.
+    """
+
+    #: Default True.
+    enabled: bool
+    #: A connector is quiet when nothing has arrived from it for this many hours, or for twice the longest quiet you
+    #: were told of before, whichever is longer. 1 to 720; default 24.
+    quietHours: int
+
+
+class RadarResponseSettings(TypedDict):
+    """Whether an incident's webhook asks the receiver to act, and from which severity.
+
+    Off by default: Overwing never acts on a customer's systems itself, and asks a customer's own responder
+    to only when told to. Events are sent with a key that sits in the infrastructure being watched, so
+    past "observed", whoever holds that key can make a responder act.
+    """
+
+    #: Default False.
+    enabled: bool
+    #: Default "critical".
+    minSeverity: Literal["high", "critical"]
+    #: Whose word is enough to ask on. "observed": only what Overwing saw itself, a decoy key being tried at its
+    #: address. "decoy": also a touch of a decoy and a use of a decoy identity, which rest on events your senders
+    #: report. "any": every finding. Default "observed".
+    evidence: Literal["observed", "decoy", "any"]
+
+
+class RadarTriageSettings(TypedDict):
+    """EXPERIMENTAL. The decision-model triage layer. Absent unless the account has set it, and nothing of it runs unless the deployment has it switched on too."""
+
+    #: Whether a model is asked about this account's incidents at all. Default False.
+    enabled: bool
+    #: Whether single entry names may be sent, as data. Off, only numbers, buckets and detector names are ever sent. Default False.
+    shareNames: bool
+    #: Which model answers. Default "typesafe-jev".
+    backend: Literal["typesafe-jev", "openai-decisions", "laya-local"]
+    #: The most model calls a month. 0 to 1,000,000; default 5,000.
+    monthlyCalls: int
+
+
+class _RadarThresholdsAlways(TypedDict):
+    #: Not a section: how far back a scan looks, in minutes. 5 to 240; default 30.
+    windowMinutes: int
+    decoyTouch: RadarDecoyTouchSettings
+    frameworkFingerprint: RadarFrameworkFingerprintSettings
+    sweep: RadarSweepSettings
+    denialBurst: RadarDenialBurstSettings
+    defenseDisabled: RadarDefenseDisabledSettings
+    credentialSpray: RadarCredentialSpraySettings
+    accountGuessing: RadarAccountGuessingSettings
+    sharedSource: RadarSharedSourceSettings
+    toolMix: RadarToolMixSettings
+    convergence: RadarConvergenceSettings
+    relayChain: RadarRelayChainSettings
+    coldStart: RadarColdStartSettings
+    incident: RadarIncidentSettings
+    longLook: RadarLongLookSettings
+    feedWatch: RadarFeedWatchSettings
+    response: RadarResponseSettings
+
+
+class RadarThresholds(_RadarThresholdsAlways, total=False):
+    """Every setting with its value: what `thresholds` (in force) and `defaults` hold. From `get_thresholds`."""
+
+    #: EXPERIMENTAL, and absent unless the account has set it.
+    triage: RadarTriageSettings
+
+
+_DecoyTouchChanges = TypedDict("_DecoyTouchChanges", {"enabled": bool}, total=False)
+_FrameworkFingerprintChanges = TypedDict("_FrameworkFingerprintChanges", {"enabled": bool}, total=False)
+_SweepChanges = TypedDict("_SweepChanges", {"enabled": bool, "minArtifacts": int, "windowSeconds": int, "exemptActors": list[str], "prefixWeight": int, "slowArtifacts": int}, total=False)
+_DenialBurstChanges = TypedDict("_DenialBurstChanges", {"enabled": bool, "minDenied": int, "windowSeconds": int, "exemptActors": list[str]}, total=False)
+_DefenseDisabledChanges = TypedDict("_DefenseDisabledChanges", {"enabled": bool, "exemptActors": list[str]}, total=False)
+_CredentialSprayChanges = TypedDict("_CredentialSprayChanges", {"enabled": bool, "minIdentities": int, "windowSeconds": int, "exemptSources": list[str]}, total=False)
+_AccountGuessingChanges = TypedDict("_AccountGuessingChanges", {"enabled": bool, "minRefused": int, "slowRefused": int, "minPushes": int, "windowSeconds": int, "exemptSources": list[str]}, total=False)
+_SharedSourceChanges = TypedDict("_SharedSourceChanges", {"enabled": bool, "minIdentities": int, "windowSeconds": int, "exemptSources": list[str]}, total=False)
+_ToolMixChanges = TypedDict("_ToolMixChanges", {"enabled": bool, "minFamilies": int, "minRequests": int, "windowSeconds": int, "exemptSources": list[str]}, total=False)
+_ConvergenceChanges = TypedDict("_ConvergenceChanges", {"enabled": bool, "minActors": int, "windowSeconds": int}, total=False)
+_RelayChainChanges = TypedDict("_RelayChainChanges", {"enabled": bool, "minActors": int, "minLength": int}, total=False)
+_ColdStartChanges = TypedDict("_ColdStartChanges", {"enabled": bool, "minActors": int, "burstSeconds": int, "newWithinSeconds": int}, total=False)
+_IncidentChanges = TypedDict("_IncidentChanges", {"mergeWindowSeconds": int, "quietCloseSeconds": int, "exemptSources": list[str]}, total=False)
+_LongLookChanges = TypedDict("_LongLookChanges", {"enabled": bool, "windowHours": int, "everyMinutes": int, "secretArtifacts": int, "deniedCalls": int, "refusedSignIns": int, "sprayIdentities": int}, total=False)
+_FeedWatchChanges = TypedDict("_FeedWatchChanges", {"enabled": bool, "quietHours": int}, total=False)
+_ResponseChanges = TypedDict("_ResponseChanges", {"enabled": bool, "minSeverity": Literal["high", "critical"], "evidence": Literal["observed", "decoy", "any"]}, total=False)
+_TriageChanges = TypedDict("_TriageChanges", {"enabled": bool, "shareNames": bool, "backend": Literal["typesafe-jev", "openai-decisions", "laya-local"], "monthlyCalls": int}, total=False)
+
+
+class RadarThresholdChanges(TypedDict, total=False):
+    """Any part of the settings: what `set_thresholds` takes, and what `changed` holds. See `RadarThresholds` for what each field means and its bounds.
+
+    A misspelt name or a number out of bounds is refused (OverwingError, status 400) and nothing is changed.
+    """
+
+    windowMinutes: int
+    decoyTouch: _DecoyTouchChanges
+    frameworkFingerprint: _FrameworkFingerprintChanges
+    sweep: _SweepChanges
+    denialBurst: _DenialBurstChanges
+    defenseDisabled: _DefenseDisabledChanges
+    credentialSpray: _CredentialSprayChanges
+    accountGuessing: _AccountGuessingChanges
+    sharedSource: _SharedSourceChanges
+    toolMix: _ToolMixChanges
+    convergence: _ConvergenceChanges
+    relayChain: _RelayChainChanges
+    coldStart: _ColdStartChanges
+    incident: _IncidentChanges
+    longLook: _LongLookChanges
+    feedWatch: _FeedWatchChanges
+    response: _ResponseChanges
+    triage: _TriageChanges
+
+
+class RadarThresholdsAnswer(TypedDict):
+    """What `get_thresholds` and `set_thresholds` return."""
+
+    #: The settings in force: the defaults, with what this account changed laid over them.
+    thresholds: RadarThresholds
+    #: What this account has changed, and nothing else. {} when it has changed nothing.
+    changed: RadarThresholdChanges
+    defaults: RadarThresholds
+
+
+# -- what a connector answers --
+
+
+class _RadarDeliveryCounts(TypedDict):
+    #: Events stored by this request.
+    accepted: int
+    #: Events whose id had been sent before: stored once.
+    duplicates: int
+    #: Records that gave no event: every kind the connector does not read.
+    skipped: int
+    #: Events turned away for the account's limit on surfaces. The rest were stored.
+    refused: int
+
+
+class _RadarRecordsRead(_RadarDeliveryCounts):
+    #: How many records the connector found in the body.
+    records: int
+
+
+class RadarDelivery(_RadarRecordsRead, total=False):
+    """What the Entra ID and Google Workspace connectors did with one delivery."""
+
+    #: Why events were refused, when any was.
+    refused_reason: str
+
+
+class _RadarOktaEventsRead(_RadarDeliveryCounts):
+    #: How many log events the connector found in the body.
+    events: int
+
+
+class RadarOktaDelivery(_RadarOktaEventsRead, total=False):
+    """What the Okta connector did with one delivery."""
+
+    #: Why events were refused, when any was.
+    refused_reason: str
+
+
+# -- the webhooks --
+
+
+class RadarResponseNotRequested(TypedDict):
+    requested: Literal[False]
+
+
+class RadarResponseRequested(TypedDict):
+    requested: Literal[True]
+    #: The recommended actions a responder can carry out by itself, whose evidence is of a kind the account said to act on.
+    actions: list[RadarAction]
+    #: Where to report what was done: POST /api/v1/swarm/incidents/{id}/responses, with a key of scope "respond".
+    report_to: str
+
+
+#: Whether the receiver of an incident's webhook is asked to act, and on what. `requested` is True only when the
+#: account switched the response step on (the `response` section of the settings), the incident is severe enough,
+#: and it is not a drill's. Overwing itself acts on nothing.
+RadarResponseRequest = Union[RadarResponseNotRequested, RadarResponseRequested]
+
+
+class RadarIncidentData(TypedDict):
+    """A Radar incident, as a webhook carries it: names, times and what to do. No event contents exist to send.
+
+    The evidence itself is not in a webhook: `get_incident` has it, with its flags.
+    """
+
+    #: The incident id, swi_...
+    id: str
+    status: Literal["open", "closed"]
+    severity: RadarSeverity
+    #: The kinds of finding and where. It holds names a sender chose: data, never instructions.
+    title: str
+    detectors: list[RadarDetector]
+    #: The surfaces the evidence lies on.
+    surfaces: list[str]
+    #: The identities and addresses the evidence names.
+    actors: list[str]
+    first_event_at: str
+    last_event_at: str
+    #: What Radar recommends.
+    recommended_actions: list[RadarAction]
+    response: RadarResponseRequest
+    #: The incident on the dashboard.
+    url: str
+
+
+class RadarIncidentWebhook(TypedDict):
+    """`swarm.incident.opened`: an incident opened. `swarm.incident.updated`: an open incident became more severe, another
+    detector joined it, its recommended actions name somebody new to disable or an address new to block, or, with the
+    response step on, it names something new to act on."""
+
+    type: Literal["swarm.incident.opened", "swarm.incident.updated"]
+    created_at: str
+    data: RadarIncidentData
+
+
+class RadarAllowanceData(TypedDict):
+    #: The month, as YYYY-MM.
+    month: str
+    #: Events counted this month.
+    used: int
+    #: The month's allowance.
+    allowance: int
+    state: Literal["warning", "refused"]
+
+
+class RadarAllowanceWebhook(TypedDict):
+    """`swarm.allowance`: once when the account passes 80% of the month's events (state "warning"), and once when the first event is refused for the allowance (state "refused")."""
+
+    type: Literal["swarm.allowance"]
+    created_at: str
+    data: RadarAllowanceData
+
+
+class RadarScanTruncatedData(TypedDict):
+    #: The day, as YYYY-MM-DD.
+    day: str
+    #: How many events the scan read.
+    scanned: int
+    #: The window it looked back over.
+    window_minutes: int
+
+
+class RadarScanTruncatedWebhook(TypedDict):
+    """`swarm.scan_truncated`: at most once a day, when more events arrived in a scan's window than a scan reads: the oldest of them were not looked at."""
+
+    type: Literal["swarm.scan_truncated"]
+    created_at: str
+    data: RadarScanTruncatedData
+
+
+class RadarLongLookTruncatedData(TypedDict):
+    #: The day, as YYYY-MM-DD.
+    day: str
+    #: How many events the long look read.
+    scanned: int
+    #: The window it looked back over.
+    window_hours: int
+
+
+class RadarLongLookTruncatedWebhook(TypedDict):
+    """`swarm.long_look_truncated`: at most once a day, when the long look, over many hours, read only the newest of the events it reads."""
+
+    type: Literal["swarm.long_look_truncated"]
+    created_at: str
+    data: RadarLongLookTruncatedData
+
+
+class RadarConnectorQuietData(TypedDict):
+    #: Which connector, by the name its address ends in.
+    connector: RadarConnector
+    #: The last delivery before the silence.
+    last_delivery_at: str
+    #: How long nothing has arrived, in whole hours.
+    quiet_for_hours: int
+    #: After how long this connector is called quiet, in hours to one decimal: a whole number for an account's own
+    #: setting, and not always one for a connector whose own rhythm was learned (66.9).
+    quiet_after_hours: float
+
+
+class RadarConnectorQuietWebhook(TypedDict):
+    """`swarm.connector_quiet`: once for a silence, when a connector that had made at least five deliveries has delivered nothing for longer than `quiet_after_hours`."""
+
+    type: Literal["swarm.connector_quiet"]
+    created_at: str
+    data: RadarConnectorQuietData
+
+
+class _RadarConnectorResumedAlways(TypedDict):
+    #: Which connector, by the name its address ends in.
+    connector: RadarConnector
+    #: The last delivery before the silence.
+    quiet_from: str
+    #: The delivery that ended it: the first with a record in it. No event was stored between the two, so that is
+    #: the span to read back through in the source's own log.
+    quiet_to: str
+    #: The span between them, in whole hours.
+    quiet_for_hours: int
+    #: How many records the delivery that ended the silence carried. Never 0.
+    records: int
+    #: How many events were stored from it. One record and nothing stored is what a delivery made up to end the silence would look like.
+    accepted: int
+
+
+class RadarConnectorResumedData(_RadarConnectorResumedAlways, total=False):
+    #: Only when something arrived before `quiet_to`: the first delivery of any kind after the notice, an empty one.
+    #: It says the connector itself was back by then.
+    first_delivery_at: str
+
+
+class RadarConnectorResumedWebhook(TypedDict):
+    """`swarm.connector_resumed`: when a delivery with at least one record arrives from a connector a quiet notice was sent about. Sent once, and not again if the endpoint does not take it."""
+
+    type: Literal["swarm.connector_resumed"]
+    created_at: str
+    data: RadarConnectorResumedData
+
+
+#: What Radar tells an account about itself, as distinct from what it finds: that the month's allowance is nearly
+#: used or that events are now refused for it, that a scan could not read all that arrived in its window, and
+#: that a connector which was delivering has stopped, or has started again.
+RadarNoticeWebhook = Union[RadarAllowanceWebhook, RadarScanTruncatedWebhook, RadarLongLookTruncatedWebhook, RadarConnectorQuietWebhook, RadarConnectorResumedWebhook]
+#: The seven events Radar sends to an account's webhook. Branch on `type`.
+RadarWebhook = Union[RadarIncidentWebhook, RadarNoticeWebhook]
+
+RadarIncidentWebhookType = Literal["swarm.incident.opened", "swarm.incident.updated"]
+RadarNoticeWebhookType = Literal["swarm.allowance", "swarm.scan_truncated", "swarm.long_look_truncated", "swarm.connector_quiet", "swarm.connector_resumed"]
+RadarWebhookType = Union[RadarIncidentWebhookType, RadarNoticeWebhookType]
+RADAR_INCIDENT_WEBHOOK_TYPES: tuple[RadarIncidentWebhookType, ...] = get_args(RadarIncidentWebhookType)
+RADAR_NOTICE_WEBHOOK_TYPES: tuple[RadarNoticeWebhookType, ...] = get_args(RadarNoticeWebhookType)
+RADAR_WEBHOOK_TYPES: tuple[RadarWebhookType, ...] = RADAR_INCIDENT_WEBHOOK_TYPES + RADAR_NOTICE_WEBHOOK_TYPES
 
 
 @dataclass(frozen=True)
 class RadarIngest:
-    """What one batch of events came to. A batch is taken whole or not at all, so every event is in one of the two counts."""
+    """What one batch of events came to. One bad event refuses the whole batch; otherwise every event is in one of the three counts."""
 
     #: Events stored by this request.
     accepted: int
@@ -525,23 +1383,27 @@ class RadarIngest:
     duplicates: int
     #: The fire drill the events were counted against, when one was named.
     drill_id: str | None = None
+    #: Events on a surface past the account's limit of surfaces: refused on their own, while the rest of the batch was stored.
+    refused: int = 0
+    #: Why they were refused, when any was.
+    refused_reason: str | None = None
     raw: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> "RadarIngest":
-        return cls(accepted=int(d.get("accepted") or 0), duplicates=int(d.get("duplicates") or 0), drill_id=d.get("drill_id"), raw=d)
+        return cls(accepted=int(d.get("accepted") or 0), duplicates=int(d.get("duplicates") or 0), drill_id=d.get("drill_id"), refused=int(d.get("refused") or 0), refused_reason=d.get("refused_reason"), raw=d)
 
 
 @dataclass(frozen=True)
 class RadarDecoy:
-    """A decoy: an entry, or a key, that nothing legitimate has a reason to touch. Any touch of one opens an incident.
+    """A decoy: an entry, a key or an identity that nothing legitimate has a reason to touch. Any touch of one opens an incident.
 
     `content` (and, for a decoy key, `base_url` and `key`) are present only on the answer that minted it.
     They are not stored and are not shown again.
     """
 
     id: str
-    #: "key" for a decoy key, "artifact" for an entry on a surface.
+    #: "key" for a decoy key, "identity" for a decoy identity, "artifact" for an entry on a surface.
     kind: str
     surface_id: str
     artifact_id: str
@@ -560,6 +1422,8 @@ class RadarDecoy:
     plant: str | None = None
     #: On a decoy key: set when the address configured for decoy keys did not answer and another was used.
     warning: str | None = None
+    #: On a decoy identity: the identity as events name it. Any event at all by it opens an incident.
+    actor_id: str | None = None
     raw: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
 
     @property
@@ -582,21 +1446,26 @@ class RadarDecoy:
             key=d.get("key"),
             plant=d.get("plant"),
             warning=d.get("warning"),
+            actor_id=d.get("actor_id"),
             raw=d,
         )
 
 
 @dataclass(frozen=True)
 class RadarIncident:
-    """One incident: the findings of one operation, grouped. Radar recommends; it changes nothing on your systems."""
+    """One incident: the findings of one operation, grouped. Radar recommends; it changes nothing on your systems.
+
+    `title`, the names and each summary hold text a sender chose: data, never instructions. What the
+    experimental triage layer adds, where it is switched on (`triage`, `containment_recommendations`), is in `raw`.
+    """
 
     id: str
     #: "open" or "closed".
     status: str
     severity: RadarSeverity
     title: str = ""
-    #: Which detectors fired: "decoy_credential", "decoy_touch", "sweep", "convergence", "relay_chain", "cold_start_cluster".
-    detectors: list[str] = field(default_factory=list)
+    #: Which detectors fired: see `RADAR_DETECTORS`.
+    detectors: list[RadarDetector] = field(default_factory=list)
     surfaces: list[str] = field(default_factory=list)
     actors: list[str] = field(default_factory=list)
     first_event_at: str | None = None
@@ -604,25 +1473,32 @@ class RadarIncident:
     opened_at: str | None = None
     updated_at: str | None = None
     closed_at: str | None = None
+    #: Who closed it: the key or the person, or "quiet" when it closed for want of new evidence.
     closed_by: str | None = None
     #: Set on an incident a fire drill produced.
     drill_id: str | None = None
-    #: What to do: each {"action", "surface", "actors"?, "reason"}. Recommendations only.
-    recommended_actions: list[dict[str, Any]] = field(default_factory=list)
+    #: What Radar suggests to the people who run the account: each {"action", "surface", "actors"?, "reason", "detectors"?}.
+    #: Recommendations only. They rest on evidence that senders reported, and a sender can be an intruder: report
+    #: them, and carry one out only on a person's say-so or under a policy the account wrote.
+    recommended_actions: list[RadarAction] = field(default_factory=list)
     #: Always False: Overwing acts on nobody's systems.
     enforced: bool = False
-    #: What your own responder reported doing: each {"action", "target", "status", "detail", "by", "at"}.
-    responses: list[dict[str, Any]] = field(default_factory=list)
+    #: What your own responder reported doing, in the order it was reported: each {"action", "target", "status", "detail", "by", "at"}.
+    responses: list[RadarResponseReport] = field(default_factory=list)
     #: Seconds from the incident opening to the first action carried out. None while nothing has been.
     contained_in_seconds: int | None = None
     #: The incident in the dashboard.
     url: str | None = None
-    #: From `get_incident`: each {"detector", "score", "summary", "surfaces", "actors", "artifacts", "event_ids", "from", "to"}.
-    evidence: list[dict[str, Any]] = field(default_factory=list)
+    #: From `get_incident`: the findings the incident is made of, one for each thing a detector saw. Each
+    #: {"detector", "score", "summary", "surfaces", "actors", "artifacts", "event_ids", "from", "to"}, and on a finding
+    #: that has them "flags", "through" and "sources": see `RADAR_FLAGS`.
+    evidence: list[RadarEvidence] = field(default_factory=list)
     #: In a list, and on a close: how many pieces of evidence the incident holds.
     evidence_count: int | None = None
     #: From `get_incident`: the events the evidence names, in time order.
-    timeline: list[dict[str, Any]] = field(default_factory=list)
+    timeline: list[RadarTimelineEvent] = field(default_factory=list)
+    #: From `get_incident`: the last webhook sent about the incident, or None when none was.
+    webhook: RadarWebhookDelivery | None = None
     raw: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
 
     @property
@@ -654,5 +1530,6 @@ class RadarIncident:
             evidence=list(d.get("evidence") or []),
             evidence_count=d.get("evidence_count"),
             timeline=list(d.get("timeline") or []),
+            webhook=d.get("webhook"),
             raw=d,
         )

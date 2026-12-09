@@ -10,7 +10,7 @@ from ._http import DEFAULT_BASE_URL, AsyncHTTP, SyncHTTP, compact as _compact, q
 from . import _preflight as _pf
 from . import _radar as _rd
 from ._tower import AsyncTower, Tower
-from ._types import Account, AtlasLookup, BatchResult, DomainProof, Evaluation, PreflightRecord, PreflightReport, PreflightVerdict, RadarDecoy, RadarIncident, RadarIngest, TowerAgent
+from ._types import Account, AtlasLookup, BatchResult, DomainProof, Evaluation, PreflightRecord, PreflightReport, PreflightVerdict, RadarDecoy, RadarDelivery, RadarIncident, RadarIngest, RadarOktaDelivery, RadarStatus, RadarThresholdsAnswer, TowerAgent
 
 __all__ = ["DEFAULT_BASE_URL", "AsyncOverwing", "Overwing"]
 
@@ -171,8 +171,8 @@ class Overwing(SyncHTTP):
 
     # ---- Overwing Radar (agents acting together on a shared store; Radar recommends and changes nothing; see Radar) ----
 
-    def radar_status(self) -> dict[str, Any]:
-        """Events sent this month, the allowance, monitoring, and the limits of one request."""
+    def radar_status(self) -> RadarStatus:
+        """Events sent this month, the allowance, monitoring, the limits of one request, and the connectors that have delivered."""
         return self._request("GET", _rd._STATUS)
 
     def radar_send_events(self, events: Sequence[Mapping[str, Any]], drill_id: str | None = None) -> RadarIngest:
@@ -223,17 +223,29 @@ class Overwing(SyncHTTP):
         """Record one thing a responder did about an incident. See `Radar.report_response`."""
         return self._request("POST", _rd.responses_path(incident_id), json=_rd.response_body(action, status, target, detail, by))
 
-    def radar_get_thresholds(self) -> dict[str, Any]:
-        """The detector thresholds in force, what this account changed, and the defaults."""
+    def radar_get_thresholds(self) -> RadarThresholdsAnswer:
+        """The settings in force, what this account changed, and the defaults."""
         return self._request("GET", _rd._CONFIG)
 
-    def radar_set_thresholds(self, changes: Mapping[str, Any]) -> dict[str, Any]:
-        """Replace what this account has changed; {} restores every default."""
+    def radar_set_thresholds(self, changes: Mapping[str, Any]) -> RadarThresholdsAnswer:
+        """Change settings: what is sent is laid over what this account changed before; {} restores every default. See `Radar.set_thresholds`."""
         return self._request("PUT", _rd._CONFIG, json=_rd.thresholds_body(changes))
 
     def radar_send_cloudtrail(self, body: _rd.CloudTrailBody) -> dict[str, Any]:
         """Send what AWS CloudTrail saw, as parsed JSON. See `Radar.send_cloudtrail`."""
         return self._request("POST", _rd._AWS, json=_rd.cloudtrail_body(body))
+
+    def radar_send_okta_events(self, body: _rd.OktaBody) -> RadarOktaDelivery | None:
+        """Send what Okta's System Log saw of sign-ins, as parsed JSON. Never kept: a login, an email address, a display name. See `Radar.send_okta_events`."""
+        return self._request("POST", _rd._OKTA, json=_rd.okta_body(body))
+
+    def radar_send_entra_sign_ins(self, body: _rd.EntraBody, tenant_id: str | None = None) -> RadarDelivery:
+        """Send what Microsoft Entra ID's sign-in log saw, as parsed JSON. Never kept: a login, an email address, a display name. See `Radar.send_entra_sign_ins`."""
+        return self._request("POST", _rd._ENTRA, json=_rd.entra_body(body, tenant_id))
+
+    def radar_send_google_workspace_logins(self, body: _rd.GoogleWorkspaceBody) -> RadarDelivery:
+        """Send what Google Workspace's login audit saw, as parsed JSON. Never kept: an email address, a display name, the domain. See `Radar.send_google_workspace_logins`."""
+        return self._request("POST", _rd._GOOGLE, json=_rd.google_body(body))
 
     # ---- Overwing Tower setup (agents operate through Tower(agent_key)) ----
 
@@ -366,7 +378,7 @@ class AsyncOverwing(AsyncHTTP):
 
     # ---- Overwing Radar ----
 
-    async def radar_status(self) -> dict[str, Any]:
+    async def radar_status(self) -> RadarStatus:
         return await self._request("GET", _rd._STATUS)
 
     async def radar_send_events(self, events: Sequence[Mapping[str, Any]], drill_id: str | None = None) -> RadarIngest:
@@ -405,14 +417,23 @@ class AsyncOverwing(AsyncHTTP):
     async def radar_report_response(self, incident_id: str, action: str, status: str, target: str | None = None, detail: str | None = None, by: str | None = None) -> dict[str, Any]:
         return await self._request("POST", _rd.responses_path(incident_id), json=_rd.response_body(action, status, target, detail, by))
 
-    async def radar_get_thresholds(self) -> dict[str, Any]:
+    async def radar_get_thresholds(self) -> RadarThresholdsAnswer:
         return await self._request("GET", _rd._CONFIG)
 
-    async def radar_set_thresholds(self, changes: Mapping[str, Any]) -> dict[str, Any]:
+    async def radar_set_thresholds(self, changes: Mapping[str, Any]) -> RadarThresholdsAnswer:
         return await self._request("PUT", _rd._CONFIG, json=_rd.thresholds_body(changes))
 
     async def radar_send_cloudtrail(self, body: _rd.CloudTrailBody) -> dict[str, Any]:
         return await self._request("POST", _rd._AWS, json=_rd.cloudtrail_body(body))
+
+    async def radar_send_okta_events(self, body: _rd.OktaBody) -> RadarOktaDelivery | None:
+        return await self._request("POST", _rd._OKTA, json=_rd.okta_body(body))
+
+    async def radar_send_entra_sign_ins(self, body: _rd.EntraBody, tenant_id: str | None = None) -> RadarDelivery:
+        return await self._request("POST", _rd._ENTRA, json=_rd.entra_body(body, tenant_id))
+
+    async def radar_send_google_workspace_logins(self, body: _rd.GoogleWorkspaceBody) -> RadarDelivery:
+        return await self._request("POST", _rd._GOOGLE, json=_rd.google_body(body))
 
     async def tower_load_template(self) -> dict[str, Any]:
         return await self._request("POST", "/api/v1/tower/template", json={})
