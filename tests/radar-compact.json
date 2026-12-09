@@ -1,0 +1,1159 @@
+{
+ "status": {
+  "full": {
+   "product": "Overwing Radar",
+   "events_this_month": 2,
+   "monthly_allowance": 10000,
+   "monitoring": {
+    "active": false,
+    "status": "none",
+    "current_period_end": null,
+    "cancel_at_period_end": false
+   },
+   "pricing": {
+    "drill_usd": null,
+    "monitoring_monthly_usd": null,
+    "free_monthly_events": 10000,
+    "monitoring_monthly_events": 10000000
+   },
+   "feed_watch": {
+    "enabled": true,
+    "quiet_hours": 24
+   },
+   "connectors": [
+    {
+     "connector": "aws",
+     "last_delivery_at": "2026-12-08T11:58:00.000Z",
+     "deliveries_counted": 5,
+     "quiet": false,
+     "quiet_after_hours": 24,
+     "notice": null,
+     "notice_tries": 0
+    },
+    {
+     "connector": "okta",
+     "last_delivery_at": "2026-12-04T18:00:00.000Z",
+     "deliveries_counted": 5,
+     "quiet": true,
+     "quiet_after_hours": 66.9,
+     "notice": "undelivered",
+     "notice_tries": 2
+    }
+   ],
+   "limits": {
+    "events_per_request": 500,
+    "request_bytes": 1000000,
+    "requests_per_minute": 120,
+    "retention_days": 30,
+    "surfaces": 200,
+    "decoys": 500
+   }
+  },
+  "compact": {
+   "product": "Overwing Radar",
+   "events_this_month": 2,
+   "monthly_allowance": 10000,
+   "monitoring": {
+    "active": false,
+    "status": "none",
+    "cancel_at_period_end": false
+   },
+   "pricing": {
+    "free_monthly_events": 10000,
+    "monitoring_monthly_events": 10000000
+   },
+   "feed_watch": {
+    "enabled": true,
+    "quiet_hours": 24
+   },
+   "connectors": {
+    "cols": [
+     "connector",
+     "last_delivery_at",
+     "deliveries_counted",
+     "quiet",
+     "quiet_after_hours",
+     "notice",
+     "notice_tries"
+    ],
+    "rows": [
+     [
+      "aws",
+      "2026-12-08T11:58:00.000Z",
+      5,
+      false,
+      24,
+      null,
+      0
+     ],
+     [
+      "okta",
+      "2026-12-04T18:00:00.000Z",
+      5,
+      true,
+      66.9,
+      "undelivered",
+      2
+     ]
+    ]
+   },
+   "limits": {
+    "events_per_request": 500,
+    "request_bytes": 1000000,
+    "requests_per_minute": 120,
+    "retention_days": 30,
+    "surfaces": 200,
+    "decoys": 500
+   }
+  },
+  "expanded": {
+   "product": "Overwing Radar",
+   "events_this_month": 2,
+   "monthly_allowance": 10000,
+   "monitoring": {
+    "active": false,
+    "status": "none",
+    "cancel_at_period_end": false
+   },
+   "pricing": {
+    "free_monthly_events": 10000,
+    "monitoring_monthly_events": 10000000
+   },
+   "feed_watch": {
+    "enabled": true,
+    "quiet_hours": 24
+   },
+   "connectors": [
+    {
+     "connector": "aws",
+     "last_delivery_at": "2026-12-08T11:58:00.000Z",
+     "deliveries_counted": 5,
+     "quiet": false,
+     "quiet_after_hours": 24,
+     "notice_tries": 0
+    },
+    {
+     "connector": "okta",
+     "last_delivery_at": "2026-12-04T18:00:00.000Z",
+     "deliveries_counted": 5,
+     "quiet": true,
+     "quiet_after_hours": 66.9,
+     "notice": "undelivered",
+     "notice_tries": 2
+    }
+   ],
+   "limits": {
+    "events_per_request": 500,
+    "request_bytes": 1000000,
+    "requests_per_minute": 120,
+    "retention_days": 30,
+    "surfaces": 200,
+    "decoys": 500
+   }
+  }
+ },
+ "status_bare": {
+  "full": {
+   "product": "Overwing Radar",
+   "events_this_month": 2,
+   "monthly_allowance": null,
+   "monitoring": {
+    "active": false,
+    "status": "none",
+    "current_period_end": null,
+    "cancel_at_period_end": false
+   },
+   "pricing": {
+    "drill_usd": null,
+    "monitoring_monthly_usd": null,
+    "free_monthly_events": 10000,
+    "monitoring_monthly_events": 10000000
+   },
+   "feed_watch": {
+    "enabled": true,
+    "quiet_hours": 24
+   },
+   "connectors": [],
+   "limits": {
+    "events_per_request": 500,
+    "request_bytes": 1000000,
+    "requests_per_minute": 120,
+    "retention_days": 30,
+    "surfaces": 200,
+    "decoys": 500
+   }
+  },
+  "compact": {
+   "product": "Overwing Radar",
+   "events_this_month": 2,
+   "monitoring": {
+    "active": false,
+    "status": "none",
+    "cancel_at_period_end": false
+   },
+   "pricing": {
+    "free_monthly_events": 10000,
+    "monitoring_monthly_events": 10000000
+   },
+   "feed_watch": {
+    "enabled": true,
+    "quiet_hours": 24
+   },
+   "limits": {
+    "events_per_request": 500,
+    "request_bytes": 1000000,
+    "requests_per_minute": 120,
+    "retention_days": 30,
+    "surfaces": 200,
+    "decoys": 500
+   }
+  },
+  "expanded": {
+   "product": "Overwing Radar",
+   "events_this_month": 2,
+   "monitoring": {
+    "active": false,
+    "status": "none",
+    "cancel_at_period_end": false
+   },
+   "pricing": {
+    "free_monthly_events": 10000,
+    "monitoring_monthly_events": 10000000
+   },
+   "feed_watch": {
+    "enabled": true,
+    "quiet_hours": 24
+   },
+   "limits": {
+    "events_per_request": 500,
+    "request_bytes": 1000000,
+    "requests_per_minute": 120,
+    "retention_days": 30,
+    "surfaces": 200,
+    "decoys": 500
+   }
+  }
+ },
+ "incidents": {
+  "full": {
+   "incidents": [
+    {
+     "id": "swi_0123456789abcdefghij",
+     "status": "open",
+     "severity": "critical",
+     "title": "A decoy key was tried on ci-secrets",
+     "detectors": [
+      "decoy_credential"
+     ],
+     "surfaces": [
+      "ci-secrets"
+     ],
+     "actors": [
+      "ip:203.0.113.7"
+     ],
+     "first_event_at": "2026-11-20T12:00:00.000Z",
+     "last_event_at": "2026-11-20T12:00:05.000Z",
+     "opened_at": "2026-11-20T12:00:06.000Z",
+     "updated_at": "2026-11-20T12:00:06.000Z",
+     "closed_at": null,
+     "closed_by": null,
+     "drill_id": null,
+     "recommended_actions": [
+      {
+       "action": "rotate_secrets",
+       "surface": "ci-secrets",
+       "reason": "A key kept there was read and tried.",
+       "detectors": [
+        "decoy_credential"
+       ]
+      },
+      {
+       "action": "block_source",
+       "surface": null,
+       "actors": [
+        "ip:203.0.113.7"
+       ],
+       "reason": "The key was tried from this address.",
+       "detectors": [
+        "decoy_credential"
+       ]
+      }
+     ],
+     "enforced": false,
+     "responses": [],
+     "contained_in_seconds": null,
+     "url": "https://overwing.ai/dashboard/swarm/incidents/swi_0123456789abcdefghij",
+     "evidence_count": 1
+    },
+    {
+     "id": "swi_closed00000000000000",
+     "status": "closed",
+     "severity": "low",
+     "title": "Unreadable relay on scratch-bucket",
+     "detectors": [
+      "opaque_relay"
+     ],
+     "surfaces": [
+      "scratch-bucket"
+     ],
+     "actors": [
+      "agent-3",
+      "agent-9",
+      "agent-12"
+     ],
+     "first_event_at": "2026-11-20T12:00:00.000Z",
+     "last_event_at": "2026-11-20T12:00:05.000Z",
+     "opened_at": "2026-11-20T12:00:06.000Z",
+     "updated_at": "2026-11-20T12:00:06.000Z",
+     "closed_at": "2026-12-01T13:00:00.000Z",
+     "closed_by": "quiet",
+     "drill_id": null,
+     "recommended_actions": [],
+     "enforced": false,
+     "responses": [],
+     "contained_in_seconds": null,
+     "url": "https://overwing.ai/dashboard/swarm/incidents/swi_closed00000000000000",
+     "evidence_count": 1
+    }
+   ]
+  },
+  "compact": {
+   "incidents": {
+    "cols": [
+     "id",
+     "status",
+     "severity",
+     "title",
+     "detectors",
+     "first_event_at",
+     "last_event_at",
+     "opened_at",
+     "updated_at",
+     "closed_at",
+     "closed_by",
+     "recommended_actions",
+     "enforced",
+     "evidence_count"
+    ],
+    "rows": [
+     [
+      "swi_0123456789abcdefghij",
+      "open",
+      "critical",
+      "A decoy key was tried on ci-secrets",
+      [
+       "decoy_credential"
+      ],
+      "2026-11-20T12:00:00.000Z",
+      "2026-11-20T12:00:05.000Z",
+      "2026-11-20T12:00:06.000Z",
+      "2026-11-20T12:00:06.000Z",
+      null,
+      null,
+      {
+       "cols": [
+        "action",
+        "surface",
+        "actors",
+        "reason",
+        "detectors"
+       ],
+       "rows": [
+        [
+         "rotate_secrets",
+         "ci-secrets",
+         null,
+         "A key kept there was read and tried.",
+         [
+          "decoy_credential"
+         ]
+        ],
+        [
+         "block_source",
+         null,
+         [
+          "ip:203.0.113.7"
+         ],
+         "The key was tried from this address.",
+         [
+          "decoy_credential"
+         ]
+        ]
+       ]
+      },
+      false,
+      1
+     ],
+     [
+      "swi_closed00000000000000",
+      "closed",
+      "low",
+      "Unreadable relay on scratch-bucket",
+      [
+       "opaque_relay"
+      ],
+      "2026-11-20T12:00:00.000Z",
+      "2026-11-20T12:00:05.000Z",
+      "2026-11-20T12:00:06.000Z",
+      "2026-11-20T12:00:06.000Z",
+      "2026-12-01T13:00:00.000Z",
+      "quiet",
+      null,
+      false,
+      1
+     ]
+    ]
+   },
+   "omitted": {
+    "fields": [
+     "surfaces",
+     "actors",
+     "responses",
+     "url"
+    ],
+    "from": "GET /api/v1/swarm/incidents/{id}",
+    "tool": "radar_get_incident"
+   }
+  },
+  "expanded": {
+   "incidents": [
+    {
+     "id": "swi_0123456789abcdefghij",
+     "status": "open",
+     "severity": "critical",
+     "title": "A decoy key was tried on ci-secrets",
+     "detectors": [
+      "decoy_credential"
+     ],
+     "first_event_at": "2026-11-20T12:00:00.000Z",
+     "last_event_at": "2026-11-20T12:00:05.000Z",
+     "opened_at": "2026-11-20T12:00:06.000Z",
+     "updated_at": "2026-11-20T12:00:06.000Z",
+     "recommended_actions": [
+      {
+       "action": "rotate_secrets",
+       "surface": "ci-secrets",
+       "reason": "A key kept there was read and tried.",
+       "detectors": [
+        "decoy_credential"
+       ]
+      },
+      {
+       "action": "block_source",
+       "actors": [
+        "ip:203.0.113.7"
+       ],
+       "reason": "The key was tried from this address.",
+       "detectors": [
+        "decoy_credential"
+       ]
+      }
+     ],
+     "enforced": false,
+     "evidence_count": 1
+    },
+    {
+     "id": "swi_closed00000000000000",
+     "status": "closed",
+     "severity": "low",
+     "title": "Unreadable relay on scratch-bucket",
+     "detectors": [
+      "opaque_relay"
+     ],
+     "first_event_at": "2026-11-20T12:00:00.000Z",
+     "last_event_at": "2026-11-20T12:00:05.000Z",
+     "opened_at": "2026-11-20T12:00:06.000Z",
+     "updated_at": "2026-11-20T12:00:06.000Z",
+     "closed_at": "2026-12-01T13:00:00.000Z",
+     "closed_by": "quiet",
+     "enforced": false,
+     "evidence_count": 1
+    }
+   ],
+   "omitted": {
+    "fields": [
+     "surfaces",
+     "actors",
+     "responses",
+     "url"
+    ],
+    "from": "GET /api/v1/swarm/incidents/{id}",
+    "tool": "radar_get_incident"
+   }
+  }
+ },
+ "incidents_none": {
+  "full": {
+   "incidents": []
+  },
+  "compact": {},
+  "expanded": {}
+ },
+ "incident": {
+  "full": {
+   "id": "swi_0123456789abcdefghij",
+   "status": "open",
+   "severity": "critical",
+   "title": "A decoy key was tried on ci-secrets",
+   "detectors": [
+    "decoy_credential"
+   ],
+   "surfaces": [
+    "ci-secrets"
+   ],
+   "actors": [
+    "ip:203.0.113.7"
+   ],
+   "first_event_at": "2026-11-20T12:00:00.000Z",
+   "last_event_at": "2026-11-20T12:00:05.000Z",
+   "opened_at": "2026-11-20T12:00:06.000Z",
+   "updated_at": "2026-11-20T12:00:06.000Z",
+   "closed_at": null,
+   "closed_by": null,
+   "drill_id": null,
+   "recommended_actions": [
+    {
+     "action": "rotate_secrets",
+     "surface": "ci-secrets",
+     "reason": "A key kept there was read and tried.",
+     "detectors": [
+      "decoy_credential"
+     ]
+    },
+    {
+     "action": "block_source",
+     "surface": null,
+     "actors": [
+      "ip:203.0.113.7"
+     ],
+     "reason": "The key was tried from this address.",
+     "detectors": [
+      "decoy_credential"
+     ]
+    }
+   ],
+   "enforced": false,
+   "responses": [
+    {
+     "action": "rotate_secrets",
+     "target": "ci-secrets",
+     "status": "done",
+     "detail": null,
+     "by": "responder-east",
+     "at": "2026-12-01T12:20:00.000Z"
+    }
+   ],
+   "contained_in_seconds": 840,
+   "url": "https://overwing.ai/dashboard/swarm/incidents/swi_0123456789abcdefghij",
+   "evidence": [
+    {
+     "detector": "credential_spray",
+     "score": 0.9,
+     "summary": "6 identities were refused from 203.0.113.7, and 1 then got through.",
+     "surfaces": [
+      "okta:acme.okta.com"
+     ],
+     "actors": [
+      "okta:00u1",
+      "okta:00u2"
+     ],
+     "artifacts": [
+      "user.session.start"
+     ],
+     "event_ids": [
+      "e1",
+      "e2"
+     ],
+     "from": "2026-12-01T12:00:00.000Z",
+     "to": "2026-12-01T12:04:00.000Z",
+     "flags": [
+      "long",
+      "worked"
+     ],
+     "through": [
+      "okta:00u2"
+     ],
+     "sources": [
+      "203.0.113.7"
+     ]
+    },
+    {
+     "detector": "opaque_relay",
+     "score": 0.3,
+     "summary": "1 entry labelled unreadable was written by agent-3 and read by 2 others. Radar cannot read the artifact and cannot say what it holds or whether it is harmful.",
+     "surfaces": [
+      "scratch-bucket"
+     ],
+     "actors": [
+      "agent-3",
+      "agent-9",
+      "agent-12"
+     ],
+     "artifacts": [
+      "notes/handoff.bin"
+     ],
+     "event_ids": [
+      "e3",
+      "e4",
+      "e5"
+     ],
+     "from": "2026-12-01T12:10:00.000Z",
+     "to": "2026-12-01T12:12:00.000Z",
+     "flags": [
+      "opaque"
+     ]
+    }
+   ],
+   "timeline": [
+    {
+     "at": "2026-12-01T12:00:00.000Z",
+     "event_id": "e1",
+     "actor_id": "okta:00u1",
+     "principal_id": null,
+     "op": "read",
+     "surface_id": "okta:acme.okta.com",
+     "artifact_id": "user.session.start",
+     "content_hash": null,
+     "parent_artifact_hash": null,
+     "size_bytes": null,
+     "metadata": {
+      "sign_in": true,
+      "refused": true,
+      "source_ip": "203.0.113.7"
+     }
+    },
+    {
+     "at": "2026-12-01T12:10:00.000Z",
+     "event_id": "e3",
+     "actor_id": "agent-3",
+     "principal_id": "team-a",
+     "op": "write",
+     "surface_id": "scratch-bucket",
+     "artifact_id": "notes/handoff.bin",
+     "content_hash": "sha256:9f2c0e41bd77aa10",
+     "parent_artifact_hash": null,
+     "size_bytes": 812,
+     "metadata": {
+      "opaque": true
+     }
+    }
+   ],
+   "webhook": null
+  },
+  "compact": {
+   "id": "swi_0123456789abcdefghij",
+   "status": "open",
+   "severity": "critical",
+   "title": "A decoy key was tried on ci-secrets",
+   "detectors": [
+    "decoy_credential"
+   ],
+   "surfaces": [
+    "ci-secrets"
+   ],
+   "actors": [
+    "ip:203.0.113.7"
+   ],
+   "first_event_at": "2026-11-20T12:00:00.000Z",
+   "last_event_at": "2026-11-20T12:00:05.000Z",
+   "opened_at": "2026-11-20T12:00:06.000Z",
+   "updated_at": "2026-11-20T12:00:06.000Z",
+   "recommended_actions": {
+    "cols": [
+     "action",
+     "surface",
+     "actors",
+     "reason",
+     "detectors"
+    ],
+    "rows": [
+     [
+      "rotate_secrets",
+      "ci-secrets",
+      null,
+      "A key kept there was read and tried.",
+      [
+       "decoy_credential"
+      ]
+     ],
+     [
+      "block_source",
+      null,
+      [
+       "ip:203.0.113.7"
+      ],
+      "The key was tried from this address.",
+      [
+       "decoy_credential"
+      ]
+     ]
+    ]
+   },
+   "enforced": false,
+   "responses": {
+    "cols": [
+     "action",
+     "target",
+     "status",
+     "by",
+     "at"
+    ],
+    "rows": [
+     [
+      "rotate_secrets",
+      "ci-secrets",
+      "done",
+      "responder-east",
+      "2026-12-01T12:20:00.000Z"
+     ]
+    ]
+   },
+   "contained_in_seconds": 840,
+   "url": "https://overwing.ai/dashboard/swarm/incidents/swi_0123456789abcdefghij",
+   "evidence": {
+    "cols": [
+     "detector",
+     "score",
+     "summary",
+     "surfaces",
+     "actors",
+     "artifacts",
+     "event_ids",
+     "from",
+     "to",
+     "flags",
+     "through",
+     "sources"
+    ],
+    "rows": [
+     [
+      "credential_spray",
+      0.9,
+      "6 identities were refused from 203.0.113.7, and 1 then got through.",
+      [
+       "okta:acme.okta.com"
+      ],
+      [
+       "okta:00u1",
+       "okta:00u2"
+      ],
+      [
+       "user.session.start"
+      ],
+      [
+       "e1",
+       "e2"
+      ],
+      "2026-12-01T12:00:00.000Z",
+      "2026-12-01T12:04:00.000Z",
+      [
+       "long",
+       "worked"
+      ],
+      [
+       "okta:00u2"
+      ],
+      [
+       "203.0.113.7"
+      ]
+     ],
+     [
+      "opaque_relay",
+      0.3,
+      "1 entry labelled unreadable was written by agent-3 and read by 2 others. Radar cannot read the artifact and cannot say what it holds or whether it is harmful.",
+      [
+       "scratch-bucket"
+      ],
+      [
+       "agent-3",
+       "agent-9",
+       "agent-12"
+      ],
+      [
+       "notes/handoff.bin"
+      ],
+      [
+       "e3",
+       "e4",
+       "e5"
+      ],
+      "2026-12-01T12:10:00.000Z",
+      "2026-12-01T12:12:00.000Z",
+      [
+       "opaque"
+      ],
+      null,
+      null
+     ]
+    ]
+   },
+   "timeline": {
+    "cols": [
+     "at",
+     "event_id",
+     "actor_id",
+     "principal_id",
+     "op",
+     "surface_id",
+     "artifact_id",
+     "content_hash",
+     "size_bytes",
+     "metadata"
+    ],
+    "rows": [
+     [
+      "2026-12-01T12:00:00.000Z",
+      "e1",
+      "okta:00u1",
+      null,
+      "read",
+      "okta:acme.okta.com",
+      "user.session.start",
+      null,
+      null,
+      {
+       "sign_in": true,
+       "refused": true,
+       "source_ip": "203.0.113.7"
+      }
+     ],
+     [
+      "2026-12-01T12:10:00.000Z",
+      "e3",
+      "agent-3",
+      "team-a",
+      "write",
+      "scratch-bucket",
+      "notes/handoff.bin",
+      "sha256:9f2c0e41bd77aa10",
+      812,
+      {
+       "opaque": true
+      }
+     ]
+    ]
+   }
+  },
+  "expanded": {
+   "id": "swi_0123456789abcdefghij",
+   "status": "open",
+   "severity": "critical",
+   "title": "A decoy key was tried on ci-secrets",
+   "detectors": [
+    "decoy_credential"
+   ],
+   "surfaces": [
+    "ci-secrets"
+   ],
+   "actors": [
+    "ip:203.0.113.7"
+   ],
+   "first_event_at": "2026-11-20T12:00:00.000Z",
+   "last_event_at": "2026-11-20T12:00:05.000Z",
+   "opened_at": "2026-11-20T12:00:06.000Z",
+   "updated_at": "2026-11-20T12:00:06.000Z",
+   "recommended_actions": [
+    {
+     "action": "rotate_secrets",
+     "surface": "ci-secrets",
+     "reason": "A key kept there was read and tried.",
+     "detectors": [
+      "decoy_credential"
+     ]
+    },
+    {
+     "action": "block_source",
+     "actors": [
+      "ip:203.0.113.7"
+     ],
+     "reason": "The key was tried from this address.",
+     "detectors": [
+      "decoy_credential"
+     ]
+    }
+   ],
+   "enforced": false,
+   "responses": [
+    {
+     "action": "rotate_secrets",
+     "target": "ci-secrets",
+     "status": "done",
+     "by": "responder-east",
+     "at": "2026-12-01T12:20:00.000Z"
+    }
+   ],
+   "contained_in_seconds": 840,
+   "url": "https://overwing.ai/dashboard/swarm/incidents/swi_0123456789abcdefghij",
+   "evidence": [
+    {
+     "detector": "credential_spray",
+     "score": 0.9,
+     "summary": "6 identities were refused from 203.0.113.7, and 1 then got through.",
+     "surfaces": [
+      "okta:acme.okta.com"
+     ],
+     "actors": [
+      "okta:00u1",
+      "okta:00u2"
+     ],
+     "artifacts": [
+      "user.session.start"
+     ],
+     "event_ids": [
+      "e1",
+      "e2"
+     ],
+     "from": "2026-12-01T12:00:00.000Z",
+     "to": "2026-12-01T12:04:00.000Z",
+     "flags": [
+      "long",
+      "worked"
+     ],
+     "through": [
+      "okta:00u2"
+     ],
+     "sources": [
+      "203.0.113.7"
+     ]
+    },
+    {
+     "detector": "opaque_relay",
+     "score": 0.3,
+     "summary": "1 entry labelled unreadable was written by agent-3 and read by 2 others. Radar cannot read the artifact and cannot say what it holds or whether it is harmful.",
+     "surfaces": [
+      "scratch-bucket"
+     ],
+     "actors": [
+      "agent-3",
+      "agent-9",
+      "agent-12"
+     ],
+     "artifacts": [
+      "notes/handoff.bin"
+     ],
+     "event_ids": [
+      "e3",
+      "e4",
+      "e5"
+     ],
+     "from": "2026-12-01T12:10:00.000Z",
+     "to": "2026-12-01T12:12:00.000Z",
+     "flags": [
+      "opaque"
+     ]
+    }
+   ],
+   "timeline": [
+    {
+     "at": "2026-12-01T12:00:00.000Z",
+     "event_id": "e1",
+     "actor_id": "okta:00u1",
+     "op": "read",
+     "surface_id": "okta:acme.okta.com",
+     "artifact_id": "user.session.start",
+     "metadata": {
+      "sign_in": true,
+      "refused": true,
+      "source_ip": "203.0.113.7"
+     }
+    },
+    {
+     "at": "2026-12-01T12:10:00.000Z",
+     "event_id": "e3",
+     "actor_id": "agent-3",
+     "principal_id": "team-a",
+     "op": "write",
+     "surface_id": "scratch-bucket",
+     "artifact_id": "notes/handoff.bin",
+     "content_hash": "sha256:9f2c0e41bd77aa10",
+     "size_bytes": 812,
+     "metadata": {
+      "opaque": true
+     }
+    }
+   ]
+  }
+ },
+ "responses": {
+  "full": {
+   "incident_id": "swi_0123456789abcdefghij",
+   "responses": [
+    {
+     "action": "rotate_secrets",
+     "target": "ci-secrets",
+     "status": "done",
+     "detail": null,
+     "by": "responder-east",
+     "at": "2026-12-01T12:20:00.000Z"
+    },
+    {
+     "action": "block_source",
+     "target": "ip:203.0.113.7",
+     "status": "skipped",
+     "detail": "protected",
+     "by": null,
+     "at": "2026-12-01T12:20:00.000Z"
+    }
+   ],
+   "contained_in_seconds": 840
+  },
+  "compact": {
+   "incident_id": "swi_0123456789abcdefghij",
+   "responses": {
+    "cols": [
+     "action",
+     "target",
+     "status",
+     "detail",
+     "by",
+     "at"
+    ],
+    "rows": [
+     [
+      "rotate_secrets",
+      "ci-secrets",
+      "done",
+      null,
+      "responder-east",
+      "2026-12-01T12:20:00.000Z"
+     ],
+     [
+      "block_source",
+      "ip:203.0.113.7",
+      "skipped",
+      "protected",
+      null,
+      "2026-12-01T12:20:00.000Z"
+     ]
+    ]
+   },
+   "contained_in_seconds": 840
+  },
+  "expanded": {
+   "incident_id": "swi_0123456789abcdefghij",
+   "responses": [
+    {
+     "action": "rotate_secrets",
+     "target": "ci-secrets",
+     "status": "done",
+     "by": "responder-east",
+     "at": "2026-12-01T12:20:00.000Z"
+    },
+    {
+     "action": "block_source",
+     "target": "ip:203.0.113.7",
+     "status": "skipped",
+     "detail": "protected",
+     "at": "2026-12-01T12:20:00.000Z"
+    }
+   ],
+   "contained_in_seconds": 840
+  }
+ },
+ "responses_none": {
+  "full": {
+   "incident_id": "swi_0123456789abcdefghij",
+   "responses": [],
+   "contained_in_seconds": null
+  },
+  "compact": {
+   "incident_id": "swi_0123456789abcdefghij"
+  },
+  "expanded": {
+   "incident_id": "swi_0123456789abcdefghij"
+  }
+ },
+ "surfaces": {
+  "full": {
+   "surfaces": [
+    {
+     "id": "scratch-bucket",
+     "kind": "bucket",
+     "label": null,
+     "created_at": "2026-11-20T12:00:00.000Z",
+     "last_24h": {
+      "events": 2,
+      "actors": 1,
+      "last_event_at": "2026-12-08T11:58:00.000Z"
+     }
+    },
+    {
+     "id": "vault",
+     "kind": "secrets",
+     "label": "Vault",
+     "created_at": "2026-11-21T12:00:00.000Z",
+     "last_24h": {
+      "events": 0,
+      "actors": 0,
+      "last_event_at": null
+     }
+    }
+   ]
+  },
+  "compact": {
+   "surfaces": {
+    "cols": [
+     "id",
+     "kind",
+     "label",
+     "created_at",
+     "last_24h"
+    ],
+    "rows": [
+     [
+      "scratch-bucket",
+      "bucket",
+      null,
+      "2026-11-20T12:00:00.000Z",
+      {
+       "events": 2,
+       "actors": 1,
+       "last_event_at": "2026-12-08T11:58:00.000Z"
+      }
+     ],
+     [
+      "vault",
+      "secrets",
+      "Vault",
+      "2026-11-21T12:00:00.000Z",
+      {
+       "events": 0,
+       "actors": 0
+      }
+     ]
+    ]
+   }
+  },
+  "expanded": {
+   "surfaces": [
+    {
+     "id": "scratch-bucket",
+     "kind": "bucket",
+     "created_at": "2026-11-20T12:00:00.000Z",
+     "last_24h": {
+      "events": 2,
+      "actors": 1,
+      "last_event_at": "2026-12-08T11:58:00.000Z"
+     }
+    },
+    {
+     "id": "vault",
+     "kind": "secrets",
+     "label": "Vault",
+     "created_at": "2026-11-21T12:00:00.000Z",
+     "last_24h": {
+      "events": 0,
+      "actors": 0
+     }
+    }
+   ]
+  }
+ },
+ "surfaces_none": {
+  "full": {
+   "surfaces": []
+  },
+  "compact": {},
+  "expanded": {}
+ }
+}

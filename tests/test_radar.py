@@ -10,7 +10,7 @@ from typing import Any, Literal, Union, get_args, get_origin, get_type_hints, is
 import pytest
 
 import overwing
-from overwing import RADAR_CONNECTORS, RADAR_DETECTORS, RADAR_EVENT_LABELS, RADAR_FLAGS, RADAR_INCIDENT_WEBHOOK_TYPES, RADAR_NOTICE_WEBHOOK_TYPES, RADAR_WEBHOOK_TYPES, AsyncOverwing, AsyncRadar, Overwing, OverwingError, Radar, RadarAllowanceWebhook, RadarConnectorQuietWebhook, RadarConnectorResumedWebhook, RadarDecoy, RadarDelivery, RadarEventLabels, RadarEvidence, RadarIncident, RadarIncidentWebhook, RadarIngest, RadarLongLookTruncatedWebhook, RadarOktaDelivery, RadarScanTruncatedWebhook, RadarStatus, RadarThresholdChanges, RadarThresholds, RadarThresholdsAnswer, RadarTimelineEvent, is_radar_incident_webhook, is_radar_notice_webhook, read_radar_webhook, verify_radar_webhook
+from overwing import RADAR_CONNECTORS, RADAR_DETECTORS, RADAR_EVENT_LABELS, RADAR_FLAGS, RADAR_INCIDENT_WEBHOOK_TYPES, RADAR_NOTICE_WEBHOOK_TYPES, RADAR_WEBHOOK_TYPES, AsyncOverwing, AsyncRadar, Overwing, OverwingError, Radar, RadarAllowanceWebhook, RadarCompactIncident, RadarCompactIncidents, RadarCompactResponses, RadarCompactStatus, RadarCompactSurfaces, RadarConnectorQuietWebhook, RadarConnectorResumedWebhook, RadarDecoy, RadarDelivery, RadarEventLabels, RadarEvidence, RadarIncident, RadarIncidentWebhook, RadarIngest, RadarLongLookTruncatedWebhook, RadarOktaDelivery, RadarScanTruncatedWebhook, RadarStatus, RadarTable, RadarThresholdChanges, RadarThresholds, RadarThresholdsAnswer, RadarTimelineEvent, is_radar_incident_webhook, is_radar_notice_webhook, read_radar_webhook, rows_to_objects, verify_radar_webhook
 from overwing import _types
 
 KEY = "ow_live_test"
@@ -49,6 +49,7 @@ THRESHOLDS = {
     "convergence": {"enabled": True, "minActors": 3, "windowSeconds": 600},
     "relayChain": {"enabled": True, "minActors": 3, "minLength": 3},
     "coldStart": {"enabled": True, "minActors": 5, "burstSeconds": 120, "newWithinSeconds": 600},
+    "opaqueRelay": {"enabled": False, "minReaders": 2, "minChain": 2, "exemptSurfaces": [], "exemptActors": []},
     "incident": {"mergeWindowSeconds": 1800, "quietCloseSeconds": 1800, "exemptSources": []},
     "longLook": {"enabled": True, "windowHours": 48, "everyMinutes": 60, "secretArtifacts": 25, "deniedCalls": 25, "refusedSignIns": 50, "sprayIdentities": 15},
     "feedWatch": {"enabled": True, "quietHours": 24},
@@ -69,6 +70,11 @@ STATUS = {
     ],
     "limits": {"events_per_request": 500, "request_bytes": 1000000, "requests_per_minute": 120, "retention_days": 30, "surfaces": 200, "decoys": 500},
 }
+
+
+# Full answers of the five reader routes, each with its compact form and that form expanded again, as the server's own
+# compactAnswer, compactIncidents, compactIncident and expand made them (src/lib/swarm/compact.ts). Not written by hand.
+COMPACT = json.loads((Path(__file__).parent / "radar-compact.json").read_text())
 
 
 def incident(**extra):
@@ -126,6 +132,14 @@ CALLS = [
     ("set_thresholds", ({"sweep": {"minArtifacts": 40, "exemptActors": ["svc-backup"]}},), {}, "PUT", "/api/v1/swarm/config", {"sweep": {"minArtifacts": 40, "exemptActors": ["svc-backup"]}}, 200, {"thresholds": THRESHOLDS, "changed": {"sweep": {"minArtifacts": 40, "exemptActors": ["svc-backup"]}}, "defaults": THRESHOLDS}),
     ("set_thresholds", ({},), {}, "PUT", "/api/v1/swarm/config", {}, 200, {"thresholds": THRESHOLDS, "changed": {}, "defaults": THRESHOLDS}),
     ("send_cloudtrail", (CLOUDTRAIL,), {}, "POST", "/api/v1/swarm/connectors/aws", CLOUDTRAIL, 202, {"records": 1, "accepted": 1, "duplicates": 0, "skipped": 0}),
+    # The five calls that read, asked for the same answer in fewer bytes. Asked plainly, above, each sends no format at all.
+    ("status", (), {"compact": True}, "GET", "/api/v1/swarm?format=compact", None, 200, COMPACT["status"]["compact"]),
+    ("status", (), {"compact": False}, "GET", "/api/v1/swarm", None, 200, STATUS),
+    ("list_surfaces", (), {"compact": True}, "GET", "/api/v1/swarm/surfaces?format=compact", None, 200, COMPACT["surfaces"]["compact"]),
+    ("list_incidents", (), {"compact": True}, "GET", "/api/v1/swarm/incidents?format=compact", None, 200, COMPACT["incidents"]["compact"]),
+    ("list_incidents", ("open", 10), {"compact": True}, "GET", "/api/v1/swarm/incidents?status=open&limit=10&format=compact", None, 200, COMPACT["incidents_none"]["compact"]),
+    ("get_incident", (INCIDENT_ID,), {"compact": True}, "GET", f"/api/v1/swarm/incidents/{INCIDENT_ID}?format=compact", None, 200, COMPACT["incident"]["compact"]),
+    ("list_responses", (INCIDENT_ID,), {"compact": True}, "GET", f"/api/v1/swarm/incidents/{INCIDENT_ID}/responses?format=compact", None, 200, COMPACT["responses"]["compact"]),
     ("send_okta_events", (OKTA,), {}, "POST", "/api/v1/swarm/connectors/okta", OKTA, 202, OKTA_DELIVERED),
     ("send_okta_events", ([OKTA_EVENT],), {}, "POST", "/api/v1/swarm/connectors/okta", [OKTA_EVENT], 202, OKTA_DELIVERED),
     ("send_entra_sign_ins", (ENTRA,), {}, "POST", "/api/v1/swarm/connectors/entra", ENTRA, 202, DELIVERED),
@@ -741,7 +755,7 @@ def test_the_webhook_docstrings_say_to_answer_2xx_to_what_is_not_handled():
 # ---- the types are the server's ----
 
 # src/lib/swarm/detectors/index.ts, DETECTORS: the order a scan reports them in.
-SERVER_DETECTORS = ["decoy_credential", "decoy_identity", "decoy_touch", "framework_fingerprint", "sweep", "denial_burst", "defense_disabled", "credential_spray", "account_guessing", "shared_source", "tool_mix", "convergence", "relay_chain", "cold_start_cluster"]
+SERVER_DETECTORS = ["decoy_credential", "decoy_identity", "decoy_touch", "framework_fingerprint", "sweep", "denial_burst", "defense_disabled", "credential_spray", "account_guessing", "shared_source", "tool_mix", "convergence", "relay_chain", "cold_start_cluster", "opaque_relay"]
 # src/lib/swarm/hit-flags.ts, HIT_FLAGS: each flag and the detectors that set it.
 SERVER_FLAGS = {
     "long": ["sweep", "denial_burst", "credential_spray", "account_guessing"],
@@ -752,17 +766,18 @@ SERVER_FLAGS = {
     "shared": ["framework_fingerprint", "credential_spray", "account_guessing"],
     "worked": ["credential_spray", "account_guessing"],
     "pushes": ["account_guessing"],
+    "opaque": ["opaque_relay"],
 }
 # src/lib/swarm/event-labels.ts, EVENT_LABELS.
-SERVER_LABELS = ["refused", "error_code", "dry_run", "read_scope", "attribute", "source_ip", "session", "user_agent", "sign_in", "disables"]
+SERVER_LABELS = ["refused", "error_code", "dry_run", "read_scope", "attribute", "source_ip", "session", "user_agent", "sign_in", "disables", "opaque"]
 
 
-def test_the_detectors_are_the_servers_fourteen_in_its_order():
-    assert list(RADAR_DETECTORS) == SERVER_DETECTORS and len(set(RADAR_DETECTORS)) == 14
+def test_the_detectors_are_the_servers_fifteen_in_its_order():
+    assert list(RADAR_DETECTORS) == SERVER_DETECTORS and len(set(RADAR_DETECTORS)) == 15
     assert get_args(_types.RadarDetector) == RADAR_DETECTORS
 
 
-def test_the_flags_are_the_servers_eight_each_under_the_detectors_that_set_it():
+def test_the_flags_are_the_servers_nine_each_under_the_detectors_that_set_it():
     assert {flag: list(facts["set_by"]) for flag, facts in RADAR_FLAGS.items()} == SERVER_FLAGS
     assert list(RADAR_FLAGS) == list(get_args(_types.RadarFlag)) == list(SERVER_FLAGS)
     for facts in RADAR_FLAGS.values():
@@ -771,15 +786,21 @@ def test_the_flags_are_the_servers_eight_each_under_the_detectors_that_set_it():
         assert sorted(facts["set_by"], key=SERVER_DETECTORS.index) == list(facts["set_by"])
     # The two that say an account named is a target and not an offender.
     assert "target" in RADAR_FLAGS["attempt"]["means"] and "left out of block_source" in RADAR_FLAGS["shared"]["changes"]
+    # And the one that changes nothing: what it claims is said word for word, and it claims no more.
+    assert RADAR_FLAGS["opaque"]["means"].endswith("Radar cannot read the artifact and cannot say what it holds or whether it is harmful. It says that agents passed material between them that the account's own sender could not read, in a place where that was not usual.")
+    assert RADAR_FLAGS["opaque"]["changes"].startswith("Nothing, ever. It recommends no action")
 
 
-def test_the_labels_are_the_ten_the_detectors_read():
+def test_the_labels_are_the_eleven_the_detectors_read():
     assert list(RADAR_EVENT_LABELS) == SERVER_LABELS
     assert RadarEventLabels.__required_keys__ == frozenset() and set(get_type_hints(RadarEventLabels)) == set(SERVER_LABELS)
-    labels = {"refused": True, "error_code": "AccessDenied", "dry_run": False, "read_scope": "prefix", "attribute": True, "source_ip": "203.0.113.7", "session": "web_identity", "user_agent": "aws-cli/2.17", "sign_in": "push_denied", "disables": "cloudtrail"}
+    labels = {"refused": True, "error_code": "AccessDenied", "dry_run": False, "read_scope": "prefix", "attribute": True, "source_ip": "203.0.113.7", "session": "web_identity", "user_agent": "aws-cli/2.17", "sign_in": "push_denied", "disables": "cloudtrail", "opaque": True}
     fits(labels, RadarEventLabels)
     fits({"sign_in": True}, RadarEventLabels)
     assert misfit({"sign_in": "yes"}, RadarEventLabels) and misfit({"read_scope": "all"}, RadarEventLabels) and misfit({"refused": "true"}, RadarEventLabels)
+    assert len(RADAR_EVENT_LABELS) == 11 and RADAR_EVENT_LABELS[-1] == "opaque" and misfit({"opaque": "yes"}, RadarEventLabels)
+    # The label goes to the server as it is given, beside the event and with nothing of the text it was made from.
+    fits({"opaque": overwing.looks_opaque("QUJD" * 100)}, RadarEventLabels)
 
 
 def test_every_section_and_field_of_the_settings_is_typed_as_the_server_has_it():
@@ -808,6 +829,9 @@ def test_a_change_to_the_settings_is_any_part_of_them():
         # The same fields of the same kinds as the section read whole, each one optional.
         assert get_type_hints(part[section]) == get_type_hints(whole[section]), section
         assert part[section].__required_keys__ == frozenset(), section
+    fits({"opaqueRelay": {"enabled": True}}, RadarThresholdChanges)
+    fits({"opaqueRelay": {"minReaders": 1, "minChain": 3, "exemptSurfaces": ["vectors"], "exemptActors": ["svc-embedder"]}}, RadarThresholdChanges)
+    assert THRESHOLDS["opaqueRelay"]["enabled"] is False and misfit({"opaqueRelay": {"windowSeconds": 60}}, RadarThresholdChanges)
     for changes in ({}, {"windowMinutes": 60}, {"sweep": {"minArtifacts": 40, "exemptActors": ["svc-backup"]}}, {"toolMix": {"enabled": True}}, {"feedWatch": {"quietHours": 72}}, {"response": {"enabled": True, "minSeverity": "high", "evidence": "decoy"}}, {"incident": {"exemptSources": ["203.0.113.10"]}}, {"triage": {"enabled": True}}, THRESHOLDS):
         fits(changes, RadarThresholdChanges)
     assert misfit({"sweep": {"minArtefacts": 40}}, RadarThresholdChanges) and misfit({"incident": {"enabled": False}}, RadarThresholdChanges) and misfit({"coldstart": {}}, RadarThresholdChanges)
@@ -855,6 +879,114 @@ def test_evidence_carries_its_flags_and_what_goes_with_them(scripted):
     assert listed.webhook is None and listed.evidence == []
 
 
+# ---- compact answers ----
+
+COMPACT_CALLS = [
+    # (name, args, which answer, its type, the tables in it with the full list each was made from)
+    ("status", (), "status", RadarCompactStatus, ["connectors"]),
+    ("status", (), "status_bare", RadarCompactStatus, []),
+    ("list_incidents", (), "incidents", RadarCompactIncidents, ["incidents"]),
+    ("list_incidents", ("open",), "incidents_none", RadarCompactIncidents, []),
+    ("get_incident", (INCIDENT_ID,), "incident", RadarCompactIncident, ["recommended_actions", "responses", "evidence", "timeline"]),
+    ("list_responses", (INCIDENT_ID,), "responses", RadarCompactResponses, ["responses"]),
+    ("list_responses", (INCIDENT_ID,), "responses_none", RadarCompactResponses, []),
+    ("list_surfaces", (), "surfaces", RadarCompactSurfaces, ["surfaces"]),
+    ("list_surfaces", (), "surfaces_none", RadarCompactSurfaces, []),
+]
+COMPACT_IDS = [f"{c[0]}-{c[2]}" for c in COMPACT_CALLS]
+
+
+def without_empties(value, omitted=()):
+    """A full answer as a compact one says it: nothing that is null, an empty list or an empty object."""
+    if isinstance(value, list):
+        return [without_empties(v) for v in value]
+    if not isinstance(value, dict):
+        return value
+    out = {k: without_empties(v) for k, v in value.items() if k not in omitted}
+    return {k: v for k, v in out.items() if not (v is None or v == [] or v == {})}
+
+
+@pytest.mark.parametrize("name,args,case,shape,tables", COMPACT_CALLS, ids=COMPACT_IDS)
+def test_a_compact_answer_comes_back_as_it_is_and_typed(scripted, name, args, case, shape, tables):
+    full, compact = COMPACT[case]["full"], COMPACT[case]["compact"]
+    s = scripted([(200, compact, None)])
+    with Radar(KEY, base_url="https://example.test", transport=s.transport()) as radar:
+        answer = getattr(radar, name)(*args, compact=True)
+    assert answer == compact and "format=compact" in str(s.calls[0].url)
+    fits(answer, shape)
+    # Every table in it, and no other member, is a table; and each gives back the list it was made from, less what holds nothing.
+    assert sorted(k for k, v in answer.items() if isinstance(v, dict) and set(v) == {"cols", "rows"}) == sorted(tables)
+    omitted = answer.get("omitted", {}).get("fields", [])
+    for table in tables:
+        fits(answer[table], RadarTable)
+        assert rows_to_objects(answer[table]) == [without_empties(item, omitted) for item in full[table]] == COMPACT[case]["expanded"][table]
+    # What is not a table is the full answer's own, where it holds something.
+    assert {k: v for k, v in answer.items() if k not in tables and k != "omitted"} == {k: v for k, v in without_empties(full).items() if k not in tables}
+
+
+@pytest.mark.parametrize("name,args,case,shape,tables", COMPACT_CALLS, ids=COMPACT_IDS)
+async def test_the_other_three_clients_return_the_same_compact_answer(scripted, name, args, case, shape, tables):
+    compact = COMPACT[case]["compact"]
+    s = scripted([(200, compact, None)])
+    async with AsyncRadar(KEY, transport=s.transport()) as radar, AsyncOverwing(KEY, transport=s.transport()) as ow:
+        assert await getattr(radar, name)(*args, compact=True) == compact == await getattr(ow, f"radar_{name}")(*args, compact=True)
+    with Overwing(KEY, transport=s.transport()) as ow:
+        assert getattr(ow, f"radar_{name}")(*args, compact=True) == compact
+    assert [str(c.url.query, "ascii").split("&")[-1] for c in s.calls] == ["format=compact"] * 3
+
+
+def test_without_compact_the_five_reader_calls_are_what_they_were(scripted):
+    answers = [(200, STATUS, None), (200, COMPACT["incidents"]["full"], None), (200, COMPACT["incident"]["full"], None), (200, COMPACT["responses"]["full"], None), (200, COMPACT["surfaces"]["full"], None)]
+    for kwargs in ({}, {"compact": False}):
+        s = scripted(answers)
+        radar = Radar(KEY, base_url="https://example.test", transport=s.transport())
+        assert radar.status(**kwargs) == STATUS
+        listed = radar.list_incidents(**kwargs)
+        assert [type(i) for i in listed] == [RadarIncident, RadarIncident] and listed[1].detectors == ["opaque_relay"] and listed[1].recommended_actions == []
+        one = radar.get_incident(INCIDENT_ID, **kwargs)
+        assert isinstance(one, RadarIncident) and one.evidence[1]["flags"] == ["opaque"] and one.timeline[1]["metadata"] == {"opaque": True}
+        assert radar.list_responses(INCIDENT_ID, **kwargs) == COMPACT["responses"]["full"]
+        assert radar.list_surfaces(**kwargs) == COMPACT["surfaces"]["full"]["surfaces"]
+        # No format is sent: the address is the one every earlier version asked.
+        assert [str(c.url) for c in s.calls] == [f"https://example.test/api/v1/swarm{rest}" for rest in ("", "/incidents", f"/incidents/{INCIDENT_ID}", f"/incidents/{INCIDENT_ID}/responses", "/surfaces")]
+    # compact is said by name: a bare True cannot be taken for a status or an id.
+    with pytest.raises(TypeError):
+        radar.status(True)  # type: ignore[misc]
+    with pytest.raises(TypeError):
+        radar.list_incidents("open", 10, True)  # type: ignore[misc]
+
+
+def test_the_list_of_incidents_says_what_it_left_out_and_never_leaves_out_what_is_recommended():
+    compact = COMPACT["incidents"]["compact"]
+    assert compact["omitted"] == {"fields": ["surfaces", "actors", "responses", "url"], "from": "GET /api/v1/swarm/incidents/{id}", "tool": "radar_get_incident"}
+    fits(compact["omitted"], _types.RadarCompactOmitted)
+    first, second = rows_to_objects(compact["incidents"])
+    assert (first["id"], first["status"], first["severity"]) == (INCIDENT_ID, "open", "critical") and compact["incidents"]["cols"][:3] == ["id", "status", "severity"]
+    # A table inside a row is turned back with it.
+    assert first["recommended_actions"] == [{"action": "rotate_secrets", "surface": "ci-secrets", "reason": "A key kept there was read and tried.", "detectors": ["decoy_credential"]}, {"action": "block_source", "actors": ["ip:203.0.113.7"], "reason": "The key was tried from this address.", "detectors": ["decoy_credential"]}]
+    # Absent means what null or empty means in the full answer: the unreadable relay recommends nothing, and is closed.
+    assert "recommended_actions" not in second and second["closed_by"] == "quiet" and "closed_at" not in first
+    assert not {"surfaces", "actors", "responses", "url"} & (first.keys() | second.keys())
+    # False and 0 say something, and are kept.
+    assert first["enforced"] is False and rows_to_objects(COMPACT["surfaces"]["compact"]["surfaces"])[1]["last_24h"] == {"events": 0, "actors": 0}
+
+
+def test_rows_to_objects_takes_a_table_and_nothing_else():
+    assert rows_to_objects({"cols": [], "rows": []}) == [] and rows_to_objects({"cols": ["a"], "rows": []}) == []
+    assert rows_to_objects({"cols": ["a", "b"], "rows": [[1, "x"], [0, ""], [False, None], [None, []], [{}, [None]]]}) == [{"a": 1, "b": "x"}, {"a": 0, "b": ""}, {"a": False}, {}, {"b": [None]}]
+    # A row shorter than its names has nothing in the places it lacks.
+    assert rows_to_objects({"cols": ["a", "b"], "rows": [[1]]}) == [{"a": 1}]
+    # Tables are turned back all the way down: in a row, in a list, in an object. An empty one holds nothing.
+    inner = {"cols": ["x"], "rows": [[1], [2]]}
+    assert rows_to_objects({"cols": ["t", "l", "o", "e"], "rows": [[inner, [inner], {"k": inner}, {"cols": ["x"], "rows": []}]]}) == [{"t": [{"x": 1}, {"x": 2}], "l": [[{"x": 1}, {"x": 2}]], "o": {"k": [{"x": 1}, {"x": 2}]}}]
+    # The table given is not changed.
+    assert inner == {"cols": ["x"], "rows": [[1], [2]]}
+    for bad in (None, [], [{"a": 1}], "cols", {}, {"cols": ["a"]}, {"rows": [[1]]}, {"cols": ["a"], "rows": [[1]], "more": 1}, {"cols": "a", "rows": [[1]]}, {"cols": [1], "rows": [[1]]}, {"cols": ["a"], "rows": [1]}, {"cols": ["a"], "rows": {"a": 1}}, COMPACT["incidents"]["compact"]):
+        with pytest.raises(OverwingError) as ei:
+            rows_to_objects(bad)  # type: ignore[arg-type]
+        assert ei.value.code == "invalid_input" and ei.value.field == "table"
+
+
 def test_events_refused_for_their_surface_are_counted_apart(scripted):
     s = scripted([(202, {"accepted": 1, "duplicates": 0, "refused": 1, "refused_reason": "An account may have 200 surfaces.", "drill_id": None}, None), (202, {"accepted": 2, "duplicates": 0, "refused": 0, "drill_id": None}, None), (202, {"accepted": 2, "duplicates": 0}, None)])
     radar = Radar(KEY, transport=s.transport())
@@ -875,7 +1007,7 @@ def test_a_decoy_identity_names_the_identity(scripted):
 
 def test_the_version_is_the_same_wherever_it_is_written(scripted):
     root = Path(__file__).resolve().parent.parent
-    assert overwing.__version__ == "0.12.0"
+    assert overwing.__version__ == "0.13.0"
     assert re.search(r'^version = "([^"]+)"$', (root / "pyproject.toml").read_text(), re.M).group(1) == overwing.__version__
     assert re.search(r'^name = "overwing"\nversion = "([^"]+)"$', (root / "uv.lock").read_text(), re.M).group(1) == overwing.__version__
     s = scripted([(200, STATUS, None)])

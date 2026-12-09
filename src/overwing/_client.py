@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import os
-from typing import Any, Mapping, Sequence
+from typing import Any, Literal, Mapping, Sequence, Union, overload
 
 import httpx
 
@@ -10,7 +10,7 @@ from ._http import DEFAULT_BASE_URL, AsyncHTTP, SyncHTTP, compact as _compact, q
 from . import _preflight as _pf
 from . import _radar as _rd
 from ._tower import AsyncTower, Tower
-from ._types import Account, AtlasLookup, BatchResult, DomainProof, Evaluation, PreflightRecord, PreflightReport, PreflightVerdict, RadarDecoy, RadarDelivery, RadarIncident, RadarIngest, RadarOktaDelivery, RadarStatus, RadarThresholdsAnswer, TowerAgent
+from ._types import Account, AtlasLookup, BatchResult, DomainProof, Evaluation, PreflightRecord, PreflightReport, PreflightVerdict, RadarCompactIncident, RadarCompactIncidents, RadarCompactResponses, RadarCompactStatus, RadarCompactSurfaces, RadarDecoy, RadarDelivery, RadarIncident, RadarIngest, RadarOktaDelivery, RadarStatus, RadarThresholdsAnswer, TowerAgent
 
 __all__ = ["DEFAULT_BASE_URL", "AsyncOverwing", "Overwing"]
 
@@ -171,17 +171,30 @@ class Overwing(SyncHTTP):
 
     # ---- Overwing Radar (agents acting together on a shared store; Radar recommends and changes nothing; see Radar) ----
 
-    def radar_status(self) -> RadarStatus:
-        """Events sent this month, the allowance, monitoring, the limits of one request, and the connectors that have delivered."""
-        return self._request("GET", _rd._STATUS)
+    @overload
+    def radar_status(self, *, compact: Literal[False] = False) -> RadarStatus: ...
+    @overload
+    def radar_status(self, *, compact: Literal[True]) -> RadarCompactStatus: ...
+    @overload
+    def radar_status(self, *, compact: bool) -> Union[RadarStatus, RadarCompactStatus]: ...
+    def radar_status(self, *, compact: bool = False) -> Union[RadarStatus, RadarCompactStatus]:
+        """Events sent this month, the allowance, monitoring, the limits of one request, and the connectors that have delivered. `compact=True` returns the same in fewer bytes: see `Radar.status`."""
+        return self._request("GET", _rd.status_path(compact))
 
     def radar_send_events(self, events: Sequence[Mapping[str, Any]], drill_id: str | None = None) -> RadarIngest:
         """Report up to 500 events from shared surfaces: hashes and sizes, never contents. See `Radar.send_events`."""
         return RadarIngest.from_dict(self._request("POST", _rd._EVENTS, json=_rd.events_body(events, drill_id)))
 
-    def radar_list_surfaces(self) -> list[dict[str, Any]]:
-        """The surfaces with events, and what each saw in the last day."""
-        return self._request("GET", _rd._SURFACES)["surfaces"]
+    @overload
+    def radar_list_surfaces(self, *, compact: Literal[False] = False) -> list[dict[str, Any]]: ...
+    @overload
+    def radar_list_surfaces(self, *, compact: Literal[True]) -> RadarCompactSurfaces: ...
+    @overload
+    def radar_list_surfaces(self, *, compact: bool) -> Union[list[dict[str, Any]], RadarCompactSurfaces]: ...
+    def radar_list_surfaces(self, *, compact: bool = False) -> Union[list[dict[str, Any]], RadarCompactSurfaces]:
+        """The surfaces with events, and what each saw in the last day. `compact=True` returns the compact answer: see `Radar.list_surfaces`."""
+        answer = self._request("GET", _rd.surfaces_path(compact))
+        return answer if compact else answer["surfaces"]
 
     def radar_name_surface(self, surface_id: str, kind: str | None = None, label: str | None = None) -> dict[str, Any]:
         """Name a surface, or change its kind and label. See `Radar.name_surface`."""
@@ -203,21 +216,41 @@ class Overwing(SyncHTTP):
         """Retire a decoy. It stops opening incidents."""
         return self._request("DELETE", _rd.decoy_path(decoy_id))
 
-    def radar_list_incidents(self, status: str | None = None, limit: int | None = None) -> list[RadarIncident]:
-        """Incidents, the most recently active first. `status` is "open" or "closed"."""
-        return [RadarIncident.from_dict(i) for i in self._request("GET", _rd.incidents_path(status, limit))["incidents"]]
+    @overload
+    def radar_list_incidents(self, status: str | None = None, limit: int | None = None, *, compact: Literal[False] = False) -> list[RadarIncident]: ...
+    @overload
+    def radar_list_incidents(self, status: str | None = None, limit: int | None = None, *, compact: Literal[True]) -> RadarCompactIncidents: ...
+    @overload
+    def radar_list_incidents(self, status: str | None = None, limit: int | None = None, *, compact: bool) -> Union[list[RadarIncident], RadarCompactIncidents]: ...
+    def radar_list_incidents(self, status: str | None = None, limit: int | None = None, *, compact: bool = False) -> Union[list[RadarIncident], RadarCompactIncidents]:
+        """Incidents, the most recently active first. `status` is "open" or "closed". `compact=True` returns the compact answer: see `Radar.list_incidents`."""
+        answer = self._request("GET", _rd.incidents_path(status, limit, compact))
+        return answer if compact else [RadarIncident.from_dict(i) for i in answer["incidents"]]
 
-    def radar_get_incident(self, incident_id: str) -> RadarIncident:
-        """One incident, with its evidence and a timeline."""
-        return RadarIncident.from_dict(self._request("GET", _rd.incident_path(incident_id)))
+    @overload
+    def radar_get_incident(self, incident_id: str, *, compact: Literal[False] = False) -> RadarIncident: ...
+    @overload
+    def radar_get_incident(self, incident_id: str, *, compact: Literal[True]) -> RadarCompactIncident: ...
+    @overload
+    def radar_get_incident(self, incident_id: str, *, compact: bool) -> Union[RadarIncident, RadarCompactIncident]: ...
+    def radar_get_incident(self, incident_id: str, *, compact: bool = False) -> Union[RadarIncident, RadarCompactIncident]:
+        """One incident, with its evidence and a timeline. `compact=True` returns the compact answer: see `Radar.get_incident`."""
+        answer = self._request("GET", _rd.incident_path(incident_id, compact))
+        return answer if compact else RadarIncident.from_dict(answer)
 
     def radar_close_incident(self, incident_id: str) -> RadarIncident:
         """Close an incident that has been dealt with."""
         return RadarIncident.from_dict(self._request("POST", _rd.close_path(incident_id)))
 
-    def radar_list_responses(self, incident_id: str) -> dict[str, Any]:
-        """What your own responder reported doing about an incident."""
-        return self._request("GET", _rd.responses_path(incident_id))
+    @overload
+    def radar_list_responses(self, incident_id: str, *, compact: Literal[False] = False) -> dict[str, Any]: ...
+    @overload
+    def radar_list_responses(self, incident_id: str, *, compact: Literal[True]) -> RadarCompactResponses: ...
+    @overload
+    def radar_list_responses(self, incident_id: str, *, compact: bool) -> Union[dict[str, Any], RadarCompactResponses]: ...
+    def radar_list_responses(self, incident_id: str, *, compact: bool = False) -> Union[dict[str, Any], RadarCompactResponses]:
+        """What your own responder reported doing about an incident. `compact=True` returns the compact answer: see `Radar.list_responses`."""
+        return self._request("GET", _rd.responses_path(incident_id, compact))
 
     def radar_report_response(self, incident_id: str, action: str, status: str, target: str | None = None, detail: str | None = None, by: str | None = None) -> dict[str, Any]:
         """Record one thing a responder did about an incident. See `Radar.report_response`."""
@@ -378,14 +411,27 @@ class AsyncOverwing(AsyncHTTP):
 
     # ---- Overwing Radar ----
 
-    async def radar_status(self) -> RadarStatus:
-        return await self._request("GET", _rd._STATUS)
+    @overload
+    async def radar_status(self, *, compact: Literal[False] = False) -> RadarStatus: ...
+    @overload
+    async def radar_status(self, *, compact: Literal[True]) -> RadarCompactStatus: ...
+    @overload
+    async def radar_status(self, *, compact: bool) -> Union[RadarStatus, RadarCompactStatus]: ...
+    async def radar_status(self, *, compact: bool = False) -> Union[RadarStatus, RadarCompactStatus]:
+        return await self._request("GET", _rd.status_path(compact))
 
     async def radar_send_events(self, events: Sequence[Mapping[str, Any]], drill_id: str | None = None) -> RadarIngest:
         return RadarIngest.from_dict(await self._request("POST", _rd._EVENTS, json=_rd.events_body(events, drill_id)))
 
-    async def radar_list_surfaces(self) -> list[dict[str, Any]]:
-        return (await self._request("GET", _rd._SURFACES))["surfaces"]
+    @overload
+    async def radar_list_surfaces(self, *, compact: Literal[False] = False) -> list[dict[str, Any]]: ...
+    @overload
+    async def radar_list_surfaces(self, *, compact: Literal[True]) -> RadarCompactSurfaces: ...
+    @overload
+    async def radar_list_surfaces(self, *, compact: bool) -> Union[list[dict[str, Any]], RadarCompactSurfaces]: ...
+    async def radar_list_surfaces(self, *, compact: bool = False) -> Union[list[dict[str, Any]], RadarCompactSurfaces]:
+        answer = await self._request("GET", _rd.surfaces_path(compact))
+        return answer if compact else answer["surfaces"]
 
     async def radar_name_surface(self, surface_id: str, kind: str | None = None, label: str | None = None) -> dict[str, Any]:
         return await self._request("POST", _rd._SURFACES, json=_rd.surface_body(surface_id, kind, label))
@@ -402,17 +448,37 @@ class AsyncOverwing(AsyncHTTP):
     async def radar_retire_decoy(self, decoy_id: str) -> dict[str, Any]:
         return await self._request("DELETE", _rd.decoy_path(decoy_id))
 
-    async def radar_list_incidents(self, status: str | None = None, limit: int | None = None) -> list[RadarIncident]:
-        return [RadarIncident.from_dict(i) for i in (await self._request("GET", _rd.incidents_path(status, limit)))["incidents"]]
+    @overload
+    async def radar_list_incidents(self, status: str | None = None, limit: int | None = None, *, compact: Literal[False] = False) -> list[RadarIncident]: ...
+    @overload
+    async def radar_list_incidents(self, status: str | None = None, limit: int | None = None, *, compact: Literal[True]) -> RadarCompactIncidents: ...
+    @overload
+    async def radar_list_incidents(self, status: str | None = None, limit: int | None = None, *, compact: bool) -> Union[list[RadarIncident], RadarCompactIncidents]: ...
+    async def radar_list_incidents(self, status: str | None = None, limit: int | None = None, *, compact: bool = False) -> Union[list[RadarIncident], RadarCompactIncidents]:
+        answer = await self._request("GET", _rd.incidents_path(status, limit, compact))
+        return answer if compact else [RadarIncident.from_dict(i) for i in answer["incidents"]]
 
-    async def radar_get_incident(self, incident_id: str) -> RadarIncident:
-        return RadarIncident.from_dict(await self._request("GET", _rd.incident_path(incident_id)))
+    @overload
+    async def radar_get_incident(self, incident_id: str, *, compact: Literal[False] = False) -> RadarIncident: ...
+    @overload
+    async def radar_get_incident(self, incident_id: str, *, compact: Literal[True]) -> RadarCompactIncident: ...
+    @overload
+    async def radar_get_incident(self, incident_id: str, *, compact: bool) -> Union[RadarIncident, RadarCompactIncident]: ...
+    async def radar_get_incident(self, incident_id: str, *, compact: bool = False) -> Union[RadarIncident, RadarCompactIncident]:
+        answer = await self._request("GET", _rd.incident_path(incident_id, compact))
+        return answer if compact else RadarIncident.from_dict(answer)
 
     async def radar_close_incident(self, incident_id: str) -> RadarIncident:
         return RadarIncident.from_dict(await self._request("POST", _rd.close_path(incident_id)))
 
-    async def radar_list_responses(self, incident_id: str) -> dict[str, Any]:
-        return await self._request("GET", _rd.responses_path(incident_id))
+    @overload
+    async def radar_list_responses(self, incident_id: str, *, compact: Literal[False] = False) -> dict[str, Any]: ...
+    @overload
+    async def radar_list_responses(self, incident_id: str, *, compact: Literal[True]) -> RadarCompactResponses: ...
+    @overload
+    async def radar_list_responses(self, incident_id: str, *, compact: bool) -> Union[dict[str, Any], RadarCompactResponses]: ...
+    async def radar_list_responses(self, incident_id: str, *, compact: bool = False) -> Union[dict[str, Any], RadarCompactResponses]:
+        return await self._request("GET", _rd.responses_path(incident_id, compact))
 
     async def radar_report_response(self, incident_id: str, action: str, status: str, target: str | None = None, detail: str | None = None, by: str | None = None) -> dict[str, Any]:
         return await self._request("POST", _rd.responses_path(incident_id), json=_rd.response_body(action, status, target, detail, by))

@@ -8,13 +8,13 @@ import json
 import os
 import re
 import time
-from typing import Any, Mapping, Sequence, TypeGuard, Union
+from typing import Any, Literal, Mapping, Sequence, TypeGuard, Union, overload
 
 import httpx
 
 from ._errors import OverwingError
 from ._http import AsyncHTTP, SyncHTTP, compact, query, segment
-from ._types import RADAR_INCIDENT_WEBHOOK_TYPES, RADAR_NOTICE_WEBHOOK_TYPES, RadarDecoy, RadarDelivery, RadarIncident, RadarIncidentWebhook, RadarIngest, RadarNoticeWebhook, RadarOktaDelivery, RadarStatus, RadarThresholdsAnswer
+from ._types import RADAR_INCIDENT_WEBHOOK_TYPES, RADAR_NOTICE_WEBHOOK_TYPES, RadarCompactIncident, RadarCompactIncidents, RadarCompactResponses, RadarCompactStatus, RadarCompactSurfaces, RadarDecoy, RadarDelivery, RadarIncident, RadarIncidentWebhook, RadarIngest, RadarNoticeWebhook, RadarOktaDelivery, RadarStatus, RadarTable, RadarThresholdsAnswer
 
 _STATUS = "/api/v1/swarm"
 _EVENTS = "/api/v1/swarm/events"
@@ -142,20 +142,72 @@ def decoy_path(decoy_id: str) -> str:
     return f"{_DECOYS}/{segment(decoy_id)}"
 
 
-def incidents_path(status: str | None, limit: int | None) -> str:
-    return _INCIDENTS + query({"status": status, "limit": limit})
+def _format(compact: bool) -> dict[str, Any]:
+    """The one thing a reader call adds to its address: nothing for the full answer, as it always was."""
+    return {"format": "compact" if compact else None}
 
 
-def incident_path(incident_id: str) -> str:
-    return f"{_INCIDENTS}/{segment(incident_id)}"
+def status_path(compact: bool = False) -> str:
+    return _STATUS + query(_format(compact))
+
+
+def surfaces_path(compact: bool = False) -> str:
+    return _SURFACES + query(_format(compact))
+
+
+def incidents_path(status: str | None, limit: int | None, compact: bool = False) -> str:
+    return _INCIDENTS + query({"status": status, "limit": limit, **_format(compact)})
+
+
+def incident_path(incident_id: str, compact: bool = False) -> str:
+    return f"{_INCIDENTS}/{segment(incident_id)}" + query(_format(compact))
 
 
 def close_path(incident_id: str) -> str:
     return f"{_INCIDENTS}/{segment(incident_id)}/close"
 
 
-def responses_path(incident_id: str) -> str:
-    return f"{_INCIDENTS}/{segment(incident_id)}/responses"
+def responses_path(incident_id: str, compact: bool = False) -> str:
+    return f"{_INCIDENTS}/{segment(incident_id)}/responses" + query(_format(compact))
+
+
+def _holds_nothing(v: Any) -> bool:
+    """What a compact answer leaves out: None, an empty list, an empty object. Not False, not 0, not "": those say something."""
+    return v is None or (isinstance(v, (list, dict)) and len(v) == 0)
+
+
+def _is_table(v: Any) -> bool:
+    return isinstance(v, Mapping) and len(v) == 2 and isinstance(v.get("cols"), list) and all(isinstance(c, str) for c in v["cols"]) and isinstance(v.get("rows"), list) and all(isinstance(r, list) for r in v["rows"])
+
+
+def _expand(value: Any) -> Any:
+    if _is_table(value):
+        named = ([(c, _expand(row[i] if i < len(row) else None)) for i, c in enumerate(value["cols"])] for row in value["rows"])
+        return [{c: v for c, v in row if not _holds_nothing(v)} for row in named]
+    if isinstance(value, list):
+        return [_expand(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _expand(v) for k, v in value.items()}
+    return value
+
+
+def rows_to_objects(table: Union[RadarTable, Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """A table of a compact answer, {"cols": [...], "rows": [[...], ...]}, as the list of objects it was made from.
+
+    Each row becomes a dict with the names of `cols`. A value that holds nothing (None, an empty list, an
+    empty object) is left out of its dict, since in a compact answer absent means what null or empty means
+    in the full one. A table inside a row, such as what an incident recommends, is turned back too.
+
+        answer = radar.list_incidents(status="open", compact=True)
+        for incident in rows_to_objects(answer["incidents"]) if "incidents" in answer else []:
+            incident["id"], incident["severity"], incident.get("recommended_actions", [])
+
+    Raises OverwingError (code "invalid_input") for anything that is not such a table.
+    """
+    if not _is_table(table):
+        raise _invalid("table", "table must be a table of a compact answer: {\"cols\": [names], \"rows\": [[a value for each name], ...]}. Pass answer[\"incidents\"], not the whole answer.")
+    rows: list[dict[str, Any]] = _expand(table)
+    return rows
 
 
 def verify_radar_webhook(secret: str, signature_header: str | None, raw_body: str | bytes, tolerance_seconds: float = 300, now: float | None = None) -> bool:
@@ -272,15 +324,27 @@ class Radar(SyncHTTP):
     def __exit__(self, *exc: object) -> None:
         self.close()
 
-    def status(self) -> RadarStatus:
+    @overload
+    def status(self, *, compact: Literal[False] = False) -> RadarStatus: ...
+    @overload
+    def status(self, *, compact: Literal[True]) -> RadarCompactStatus: ...
+    @overload
+    def status(self, *, compact: bool) -> Union[RadarStatus, RadarCompactStatus]: ...
+    def status(self, *, compact: bool = False) -> Union[RadarStatus, RadarCompactStatus]:
         """Events sent this month, the allowance, monitoring, what is on sale, the limits of one request, and the connectors.
 
         `connectors` lists each connector that has ever delivered ("aws", "okta", "entra", "google-workspace"):
         when it last did, whether it has gone `quiet`, after how long it is called quiet, and what became of
         the notice about it. `feed_watch` is that watch's setting. An account with no webhook hears nothing
         when a connector stops delivering: this is where it looks.
+
+        `compact=True` asks for the same answer in fewer bytes (`format=compact`), for a caller that pays for
+        what it reads: `connectors` is then a table ({"cols": [...], "rows": [[...], ...]}, which
+        `rows_to_objects` turns back into dicts), and a field that is null or empty is left out, so absent
+        means what null or empty means in the full answer. The other four calls that read take it too:
+        `list_incidents`, `get_incident`, `list_responses` and `list_surfaces`.
         """
-        return self._request("GET", _STATUS)
+        return self._request("GET", status_path(compact))
 
     def send_events(self, events: Sequence[Mapping[str, Any]], drill_id: str | None = None) -> RadarIngest:
         """Report up to 500 events. Each needs `id`, `surface_id`, `artifact_id`, `actor_id`, `op` and `ts`.
@@ -288,8 +352,9 @@ class Radar(SyncHTTP):
         `op` is "read", "write", "list" or "delete"; `ts` is an ISO 8601 time or milliseconds since the epoch.
         Optional: `principal_id`, `content_hash`, `parent_artifact_hash`, `size_bytes`, `metadata`. There is no
         field for contents and a batch that adds one is refused. `metadata` is up to 16 short labels, and the
-        detectors read ten of them when you send them (`RadarEventLabels`): `refused`, `error_code`, `dry_run`,
-        `read_scope`, `attribute`, `source_ip`, `session`, `user_agent`, `sign_in` and `disables`.
+        detectors read eleven of them when you send them (`RadarEventLabels`): `refused`, `error_code`, `dry_run`,
+        `read_scope`, `attribute`, `source_ip`, `session`, `user_agent`, `sign_in`, `disables` and `opaque`
+        (`looks_opaque` is the test to run on your own side before setting that one).
 
         One bad event refuses the batch: it raises OverwingError (status 400) naming it. An event on a surface
         past the account's limit of surfaces is refused on its own: the rest is stored, and the answer counts
@@ -298,9 +363,19 @@ class Radar(SyncHTTP):
         """
         return RadarIngest.from_dict(self._request("POST", _EVENTS, json=events_body(events, drill_id)))
 
-    def list_surfaces(self) -> list[dict[str, Any]]:
-        """The surfaces with events, each {"id", "kind", "label", "created_at", "last_24h": {"events", "actors", "last_event_at"}}."""
-        return self._request("GET", _SURFACES)["surfaces"]
+    @overload
+    def list_surfaces(self, *, compact: Literal[False] = False) -> list[dict[str, Any]]: ...
+    @overload
+    def list_surfaces(self, *, compact: Literal[True]) -> RadarCompactSurfaces: ...
+    @overload
+    def list_surfaces(self, *, compact: bool) -> Union[list[dict[str, Any]], RadarCompactSurfaces]: ...
+    def list_surfaces(self, *, compact: bool = False) -> Union[list[dict[str, Any]], RadarCompactSurfaces]:
+        """The surfaces with events, each {"id", "kind", "label", "created_at", "last_24h": {"events", "actors", "last_event_at"}}.
+
+        `compact=True` returns the compact answer as it is: {"surfaces": a table}, or {} when there is none. See `status`.
+        """
+        answer = self._request("GET", surfaces_path(compact))
+        return answer if compact else answer["surfaces"]
 
     def name_surface(self, surface_id: str, kind: str | None = None, label: str | None = None) -> dict[str, Any]:
         """Name a surface before its first event, or change its kind and label. Both are saved as given: one left out is cleared.
@@ -334,21 +409,54 @@ class Radar(SyncHTTP):
         """Retire a decoy. It stops opening incidents; what it already caught stays. Returns {"id", "retired": True}."""
         return self._request("DELETE", decoy_path(decoy_id))
 
-    def list_incidents(self, status: str | None = None, limit: int | None = None) -> list[RadarIncident]:
-        """Incidents, the most recently active first. `status` is "open" or "closed"; `limit` is 1 to 200 (50 when left out). A fire drill's incidents are not listed here."""
-        return [RadarIncident.from_dict(i) for i in self._request("GET", incidents_path(status, limit))["incidents"]]
+    @overload
+    def list_incidents(self, status: str | None = None, limit: int | None = None, *, compact: Literal[False] = False) -> list[RadarIncident]: ...
+    @overload
+    def list_incidents(self, status: str | None = None, limit: int | None = None, *, compact: Literal[True]) -> RadarCompactIncidents: ...
+    @overload
+    def list_incidents(self, status: str | None = None, limit: int | None = None, *, compact: bool) -> Union[list[RadarIncident], RadarCompactIncidents]: ...
+    def list_incidents(self, status: str | None = None, limit: int | None = None, *, compact: bool = False) -> Union[list[RadarIncident], RadarCompactIncidents]:
+        """Incidents, the most recently active first. `status` is "open" or "closed"; `limit` is 1 to 200 (50 when left out). A fire drill's incidents are not listed here.
 
-    def get_incident(self, incident_id: str) -> RadarIncident:
-        """One incident, with its `evidence` and a `timeline` of the events the evidence names."""
-        return RadarIncident.from_dict(self._request("GET", incident_path(incident_id)))
+        `compact=True` returns the compact answer as it is, and not a list of `RadarIncident`: {"incidents": a
+        table, "omitted": {...}}, or {} when there is none. Each row leaves out what the incident's own route
+        gives (`surfaces`, `actors`, `responses`, `url`), and `omitted` says so once. An incident's `id`,
+        `status` and `severity`, and what it recommends, are never left out. See `status`.
+        """
+        answer = self._request("GET", incidents_path(status, limit, compact))
+        return answer if compact else [RadarIncident.from_dict(i) for i in answer["incidents"]]
+
+    @overload
+    def get_incident(self, incident_id: str, *, compact: Literal[False] = False) -> RadarIncident: ...
+    @overload
+    def get_incident(self, incident_id: str, *, compact: Literal[True]) -> RadarCompactIncident: ...
+    @overload
+    def get_incident(self, incident_id: str, *, compact: bool) -> Union[RadarIncident, RadarCompactIncident]: ...
+    def get_incident(self, incident_id: str, *, compact: bool = False) -> Union[RadarIncident, RadarCompactIncident]:
+        """One incident, with its `evidence` and a `timeline` of the events the evidence names.
+
+        `compact=True` returns the compact answer as it is, and not a `RadarIncident`: `recommended_actions`,
+        `responses`, `evidence` and `timeline` are tables, and a field that is null or empty is left out. See `status`.
+        """
+        answer = self._request("GET", incident_path(incident_id, compact))
+        return answer if compact else RadarIncident.from_dict(answer)
 
     def close_incident(self, incident_id: str) -> RadarIncident:
         """Close an incident that has been dealt with. New evidence later opens a new one."""
         return RadarIncident.from_dict(self._request("POST", close_path(incident_id)))
 
-    def list_responses(self, incident_id: str) -> dict[str, Any]:
-        """What your own responder reported doing about an incident: {"incident_id", "responses", "contained_in_seconds"}."""
-        return self._request("GET", responses_path(incident_id))
+    @overload
+    def list_responses(self, incident_id: str, *, compact: Literal[False] = False) -> dict[str, Any]: ...
+    @overload
+    def list_responses(self, incident_id: str, *, compact: Literal[True]) -> RadarCompactResponses: ...
+    @overload
+    def list_responses(self, incident_id: str, *, compact: bool) -> Union[dict[str, Any], RadarCompactResponses]: ...
+    def list_responses(self, incident_id: str, *, compact: bool = False) -> Union[dict[str, Any], RadarCompactResponses]:
+        """What your own responder reported doing about an incident: {"incident_id", "responses", "contained_in_seconds"}.
+
+        `compact=True` returns the compact answer: `responses` is a table, and what is null or empty is left out. See `status`.
+        """
+        return self._request("GET", responses_path(incident_id, compact))
 
     def report_response(self, incident_id: str, action: str, status: str, target: str | None = None, detail: str | None = None, by: str | None = None) -> dict[str, Any]:
         """Record one thing a responder did about an incident, or decided not to do. Overwing itself acts on nothing.
@@ -475,14 +583,27 @@ class AsyncRadar(AsyncHTTP):
     async def __aexit__(self, *exc: object) -> None:
         await self.aclose()
 
-    async def status(self) -> RadarStatus:
-        return await self._request("GET", _STATUS)
+    @overload
+    async def status(self, *, compact: Literal[False] = False) -> RadarStatus: ...
+    @overload
+    async def status(self, *, compact: Literal[True]) -> RadarCompactStatus: ...
+    @overload
+    async def status(self, *, compact: bool) -> Union[RadarStatus, RadarCompactStatus]: ...
+    async def status(self, *, compact: bool = False) -> Union[RadarStatus, RadarCompactStatus]:
+        return await self._request("GET", status_path(compact))
 
     async def send_events(self, events: Sequence[Mapping[str, Any]], drill_id: str | None = None) -> RadarIngest:
         return RadarIngest.from_dict(await self._request("POST", _EVENTS, json=events_body(events, drill_id)))
 
-    async def list_surfaces(self) -> list[dict[str, Any]]:
-        return (await self._request("GET", _SURFACES))["surfaces"]
+    @overload
+    async def list_surfaces(self, *, compact: Literal[False] = False) -> list[dict[str, Any]]: ...
+    @overload
+    async def list_surfaces(self, *, compact: Literal[True]) -> RadarCompactSurfaces: ...
+    @overload
+    async def list_surfaces(self, *, compact: bool) -> Union[list[dict[str, Any]], RadarCompactSurfaces]: ...
+    async def list_surfaces(self, *, compact: bool = False) -> Union[list[dict[str, Any]], RadarCompactSurfaces]:
+        answer = await self._request("GET", surfaces_path(compact))
+        return answer if compact else answer["surfaces"]
 
     async def name_surface(self, surface_id: str, kind: str | None = None, label: str | None = None) -> dict[str, Any]:
         return await self._request("POST", _SURFACES, json=surface_body(surface_id, kind, label))
@@ -499,17 +620,37 @@ class AsyncRadar(AsyncHTTP):
     async def retire_decoy(self, decoy_id: str) -> dict[str, Any]:
         return await self._request("DELETE", decoy_path(decoy_id))
 
-    async def list_incidents(self, status: str | None = None, limit: int | None = None) -> list[RadarIncident]:
-        return [RadarIncident.from_dict(i) for i in (await self._request("GET", incidents_path(status, limit)))["incidents"]]
+    @overload
+    async def list_incidents(self, status: str | None = None, limit: int | None = None, *, compact: Literal[False] = False) -> list[RadarIncident]: ...
+    @overload
+    async def list_incidents(self, status: str | None = None, limit: int | None = None, *, compact: Literal[True]) -> RadarCompactIncidents: ...
+    @overload
+    async def list_incidents(self, status: str | None = None, limit: int | None = None, *, compact: bool) -> Union[list[RadarIncident], RadarCompactIncidents]: ...
+    async def list_incidents(self, status: str | None = None, limit: int | None = None, *, compact: bool = False) -> Union[list[RadarIncident], RadarCompactIncidents]:
+        answer = await self._request("GET", incidents_path(status, limit, compact))
+        return answer if compact else [RadarIncident.from_dict(i) for i in answer["incidents"]]
 
-    async def get_incident(self, incident_id: str) -> RadarIncident:
-        return RadarIncident.from_dict(await self._request("GET", incident_path(incident_id)))
+    @overload
+    async def get_incident(self, incident_id: str, *, compact: Literal[False] = False) -> RadarIncident: ...
+    @overload
+    async def get_incident(self, incident_id: str, *, compact: Literal[True]) -> RadarCompactIncident: ...
+    @overload
+    async def get_incident(self, incident_id: str, *, compact: bool) -> Union[RadarIncident, RadarCompactIncident]: ...
+    async def get_incident(self, incident_id: str, *, compact: bool = False) -> Union[RadarIncident, RadarCompactIncident]:
+        answer = await self._request("GET", incident_path(incident_id, compact))
+        return answer if compact else RadarIncident.from_dict(answer)
 
     async def close_incident(self, incident_id: str) -> RadarIncident:
         return RadarIncident.from_dict(await self._request("POST", close_path(incident_id)))
 
-    async def list_responses(self, incident_id: str) -> dict[str, Any]:
-        return await self._request("GET", responses_path(incident_id))
+    @overload
+    async def list_responses(self, incident_id: str, *, compact: Literal[False] = False) -> dict[str, Any]: ...
+    @overload
+    async def list_responses(self, incident_id: str, *, compact: Literal[True]) -> RadarCompactResponses: ...
+    @overload
+    async def list_responses(self, incident_id: str, *, compact: bool) -> Union[dict[str, Any], RadarCompactResponses]: ...
+    async def list_responses(self, incident_id: str, *, compact: bool = False) -> Union[dict[str, Any], RadarCompactResponses]:
+        return await self._request("GET", responses_path(incident_id, compact))
 
     async def report_response(self, incident_id: str, action: str, status: str, target: str | None = None, detail: str | None = None, by: str | None = None) -> dict[str, Any]:
         return await self._request("POST", responses_path(incident_id), json=response_body(action, status, target, detail, by))

@@ -556,13 +556,18 @@ RadarDetector = Literal[
     "relay_chain",
     # 5 or more unrelated actors with no history arrive on one surface within 120 seconds.
     "cold_start_cluster",
+    # Off unless you switch it on ({"opaqueRelay": {"enabled": True}}). An entry your sender labelled `opaque` was
+    # written by one actor and read by 2 or more unrelated others, or 2 or more such writes follow one from another
+    # (`parent_artifact_hash`) through unrelated actors, on a surface where most of what is written is not labelled.
+    # Radar cannot read the artifact and cannot say what it holds or whether it is harmful.
+    "opaque_relay",
 ]
 #: The detectors in the order a scan reports them: what a decoy found first, then an attack framework's own
 #: user agent, then what one identity or one address did, then what a group did.
 RADAR_DETECTORS: tuple[RadarDetector, ...] = get_args(RadarDetector)
 
 #: What else a piece of evidence shows, in a word each. `RADAR_FLAGS` says what each means.
-RadarFlag = Literal["long", "slow", "secrets", "refused", "attempt", "shared", "worked", "pushes"]
+RadarFlag = Literal["long", "slow", "secrets", "refused", "attempt", "shared", "worked", "pushes", "opaque"]
 
 
 class RadarFlagFacts(TypedDict):
@@ -618,11 +623,16 @@ RADAR_FLAGS: dict[RadarFlag, RadarFlagFacts] = {
         "means": "The account's owner refused push notifications they did not ask for.",
         "changes": "High, not medium. No revoke_identity on this alone: review_actors says to reset the password where a password comes before a push, since whoever sent the pushes then holds it.",
     },
+    "opaque": {
+        "set_by": ("opaque_relay",),
+        "means": "The finding rests on the label opaque, which a sender set on the events. Radar cannot read the artifact and cannot say what it holds or whether it is harmful. It says that agents passed material between them that the account's own sender could not read, in a place where that was not usual.",
+        "changes": "Nothing, ever. It recommends no action, names nobody in any action, and does not raise the severity of an incident it joins. It is never the reason another finding joins an incident, it does not keep an incident open, and it is never the reason a webhook is sent again. An unreadable artifact is not evidence against whoever wrote or read it, and a sender can be an intruder.",
+    },
 }
 
 
 class RadarEventLabels(TypedDict, total=False):
-    """The ten labels in an event's `metadata` that the detectors read. All are optional, and an event without them is read as it always was.
+    """The eleven labels in an event's `metadata` that the detectors read. All are optional, and an event without them is read as it always was.
 
     `metadata` may hold other labels beside them: up to 16 in all and 1,024 bytes, each a short string (up to
     200 characters), a number, a boolean or None. Not contents: a key such as `content`, `body` or `payload` is refused.
@@ -654,9 +664,14 @@ class RadarEventLabels(TypedDict, total=False):
     #: What the call switches off, in a word of up to 40 characters: "cloudtrail", "guardduty". It is read as a bare word,
     #: in lower case, with nothing kept but letters, digits and hyphens. Put it on a call that stops logging or a security service.
     disables: str
+    #: True: this artifact sits where agents read text, and your own reader could not read it as text or as any format
+    #: it knows: an encoded blob, an array of numbers, a shorthand that is no language. Not for an image or an archive
+    #: in a file store. Put it on the event that wrote the artifact: on a read alone it says nothing. The content still
+    #: never leaves you. Any other value says nothing. `looks_opaque` is the test to run before setting it.
+    opaque: bool
 
 
-#: The names of the ten labels, in the order the guide lists them.
+#: The names of the eleven labels, in the order the guide lists them.
 RADAR_EVENT_LABELS: tuple[str, ...] = tuple(RadarEventLabels.__annotations__)
 
 #: What an incident can recommend. A responder can be asked for, and can report, only the first four.
@@ -997,6 +1012,29 @@ class RadarColdStartSettings(TypedDict):
     newWithinSeconds: int
 
 
+class RadarOpaqueRelaySettings(TypedDict):
+    """An entry the sender labelled unreadable (`opaque`) moved between strangers, on a surface where that is not the usual thing.
+
+    One wrote it and `minReaders` others read it, or `minChain` such writes follow one from another through
+    at least two of them. There is no span to set: it is counted over the scan's own window. Off unless an
+    account switches it on: it is new, it rests on a label that a sender has to be taught to set, and what
+    is usual on a shared store differs from one account to the next. The finding recommends no action and
+    accuses nobody.
+    """
+
+    #: Default False.
+    enabled: bool
+    #: 1 to 100; default 2.
+    minReaders: int
+    #: 2 to 100; default 2.
+    minChain: int
+    #: Surfaces left out. Up to 50, each 1 to 200 characters. Default [].
+    exemptSurfaces: list[str]
+    #: Actors whose unreadable writes and whose reads are left out, by their own name or their principal's: a
+    #: pipeline you know writes embeddings. Up to 50. Default [].
+    exemptActors: list[str]
+
+
 class RadarIncidentSettings(TypedDict):
     """A hit joins an open incident it touches inside the merge window; an incident with no new evidence for the quiet span closes.
 
@@ -1093,6 +1131,7 @@ class _RadarThresholdsAlways(TypedDict):
     convergence: RadarConvergenceSettings
     relayChain: RadarRelayChainSettings
     coldStart: RadarColdStartSettings
+    opaqueRelay: RadarOpaqueRelaySettings
     incident: RadarIncidentSettings
     longLook: RadarLongLookSettings
     feedWatch: RadarFeedWatchSettings
@@ -1118,6 +1157,7 @@ _ToolMixChanges = TypedDict("_ToolMixChanges", {"enabled": bool, "minFamilies": 
 _ConvergenceChanges = TypedDict("_ConvergenceChanges", {"enabled": bool, "minActors": int, "windowSeconds": int}, total=False)
 _RelayChainChanges = TypedDict("_RelayChainChanges", {"enabled": bool, "minActors": int, "minLength": int}, total=False)
 _ColdStartChanges = TypedDict("_ColdStartChanges", {"enabled": bool, "minActors": int, "burstSeconds": int, "newWithinSeconds": int}, total=False)
+_OpaqueRelayChanges = TypedDict("_OpaqueRelayChanges", {"enabled": bool, "minReaders": int, "minChain": int, "exemptSurfaces": list[str], "exemptActors": list[str]}, total=False)
 _IncidentChanges = TypedDict("_IncidentChanges", {"mergeWindowSeconds": int, "quietCloseSeconds": int, "exemptSources": list[str]}, total=False)
 _LongLookChanges = TypedDict("_LongLookChanges", {"enabled": bool, "windowHours": int, "everyMinutes": int, "secretArtifacts": int, "deniedCalls": int, "refusedSignIns": int, "sprayIdentities": int}, total=False)
 _FeedWatchChanges = TypedDict("_FeedWatchChanges", {"enabled": bool, "quietHours": int}, total=False)
@@ -1144,6 +1184,7 @@ class RadarThresholdChanges(TypedDict, total=False):
     convergence: _ConvergenceChanges
     relayChain: _RelayChainChanges
     coldStart: _ColdStartChanges
+    opaqueRelay: _OpaqueRelayChanges
     incident: _IncidentChanges
     longLook: _LongLookChanges
     feedWatch: _FeedWatchChanges
@@ -1159,6 +1200,133 @@ class RadarThresholdsAnswer(TypedDict):
     #: What this account has changed, and nothing else. {} when it has changed nothing.
     changed: RadarThresholdChanges
     defaults: RadarThresholds
+
+
+# -- compact answers --
+#
+# What the five reader calls return with `compact=True`: the same answer in fewer bytes. It is still JSON, and every
+# name in it is the full answer's own. A list of objects is a table, the names once and then a row for each item. A
+# field that is null, an empty list or an empty object is left out, so absent means what null or empty means in the
+# full answer: that is why every field here is optional. The compact answer is made from the full one as the last
+# step, so it holds nothing the full answer for the same key does not.
+
+
+class RadarTable(TypedDict):
+    """A list of objects as a table. `rows_to_objects` turns one back into the list.
+
+    In a row, where a place has to be kept, a value that is null or empty is written None; a column that
+    would be None in every row is left out of `cols`. A value may be a table itself: what an incident
+    recommends, inside the row of the incident.
+    """
+
+    #: The names of the fields, once, in the order the full answer gives them.
+    cols: list[str]
+    #: One row for each item: a value for each name in `cols`, in that order.
+    rows: list[list[Any]]
+
+
+class RadarCompactMonitoring(TypedDict, total=False):
+    active: bool
+    status: str
+    current_period_end: str
+    cancel_at_period_end: bool
+
+
+class RadarCompactPricing(TypedDict, total=False):
+    drill_usd: float
+    monitoring_monthly_usd: float
+    free_monthly_events: int
+    monitoring_monthly_events: int
+
+
+class RadarCompactStatus(TypedDict, total=False):
+    """`status(compact=True)`: see `RadarStatus` for what each field means."""
+
+    product: str
+    events_this_month: int
+    #: Absent for an account with no limit.
+    monthly_allowance: int
+    monitoring: RadarCompactMonitoring
+    pricing: RadarCompactPricing
+    feed_watch: RadarFeedWatch
+    #: Columns among connector, last_delivery_at, deliveries_counted, quiet, quiet_after_hours, notice, notice_tries.
+    #: Absent when no connector has ever delivered.
+    connectors: RadarTable
+    limits: RadarLimits
+
+
+RadarCompactOmitted = TypedDict(
+    "RadarCompactOmitted",
+    {
+        # The fields each incident in the list was given without: among surfaces, actors, responses, url.
+        "fields": list[str],
+        # The route that gives them: "GET /api/v1/swarm/incidents/{id}", which is `get_incident`.
+        "from": str,
+        # The MCP tool that gives the same.
+        "tool": str,
+    },
+)
+
+
+class RadarCompactIncidents(TypedDict, total=False):
+    """`list_incidents(compact=True)`. Empty when there is no incident: a list with nothing in it is left out like any other."""
+
+    #: Always among `cols`: id, status, severity. Each row is an incident without what its own route gives (`omitted`).
+    #: `recommended_actions` is never left out when an incident has any: it is a table inside the row.
+    incidents: RadarTable
+    #: What each incident in this list was given without, and where it is given. Present whenever the list is.
+    omitted: RadarCompactOmitted
+
+
+class _RadarCompactIncidentAlways(TypedDict):
+    id: str
+    status: str
+    severity: RadarSeverity
+
+
+class RadarCompactIncident(_RadarCompactIncidentAlways, total=False):
+    """`get_incident(id, compact=True)`: see `RadarIncident` for what each field means. `id`, `status` and `severity` are always there."""
+
+    title: str
+    detectors: list[RadarDetector]
+    surfaces: list[str]
+    actors: list[str]
+    first_event_at: str
+    last_event_at: str
+    opened_at: str
+    updated_at: str
+    closed_at: str
+    closed_by: str
+    drill_id: str
+    #: Columns among action, surface, actors, reason, detectors. Never left out when the incident recommends anything.
+    recommended_actions: RadarTable
+    enforced: bool
+    #: Columns among action, target, status, detail, by, at.
+    responses: RadarTable
+    contained_in_seconds: int
+    url: str
+    #: Columns among detector, score, summary, surfaces, actors, artifacts, event_ids, from, to, flags, through, sources.
+    evidence: RadarTable
+    #: Columns among at, event_id, actor_id, principal_id, op, surface_id, artifact_id, content_hash, parent_artifact_hash, size_bytes, metadata.
+    timeline: RadarTable
+    webhook: RadarWebhookDelivery
+
+
+class RadarCompactResponses(TypedDict, total=False):
+    """`list_responses(id, compact=True)`."""
+
+    incident_id: str
+    #: Columns among action, target, status, detail, by, at. Absent while nothing has been reported.
+    responses: RadarTable
+    #: Absent while nothing has been carried out.
+    contained_in_seconds: int
+
+
+class RadarCompactSurfaces(TypedDict, total=False):
+    """`list_surfaces(compact=True)`. Empty when there is no surface."""
+
+    #: Columns among id, kind, label, created_at, last_24h. `last_24h` is {"events", "actors", "last_event_at"?}.
+    surfaces: RadarTable
 
 
 # -- what a connector answers --

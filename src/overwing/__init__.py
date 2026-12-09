@@ -5,10 +5,11 @@ from ._beacon import AsyncBeacon, Beacon
 from ._client import AsyncOverwing, Overwing
 from ._errors import OverwingError, PreflightRefused
 from ._http import SDK_VERSION as __version__
+from ._opaque import looks_opaque
 from ._preflight import AsyncPreflight, Preflight
-from ._radar import AsyncRadar, Radar, is_radar_incident_webhook, is_radar_notice_webhook, read_radar_webhook, verify_radar_webhook
+from ._radar import AsyncRadar, Radar, is_radar_incident_webhook, is_radar_notice_webhook, read_radar_webhook, rows_to_objects, verify_radar_webhook
 from ._tower import AsyncTower, Tower
-from ._types import Account, AtlasLookup, AtlasRegistration, BatchResult, DomainProof, BeaconCheck, Evaluation, PreflightRecord, PreflightReport, PreflightVerdict, RADAR_CONNECTORS, RADAR_DETECTORS, RADAR_EVENT_LABELS, RADAR_FLAGS, RADAR_INCIDENT_WEBHOOK_TYPES, RADAR_NOTICE_WEBHOOK_TYPES, RADAR_WEBHOOK_TYPES, RadarAction, RadarAllowanceWebhook, RadarConnector, RadarConnectorQuietWebhook, RadarConnectorResumedWebhook, RadarConnectorStatus, RadarDecoy, RadarDelivery, RadarDetector, RadarEventLabels, RadarEvidence, RadarFlag, RadarIncident, RadarIncidentWebhook, RadarIngest, RadarLongLookTruncatedWebhook, RadarNoticeWebhook, RadarOktaDelivery, RadarResponseReport, RadarScanTruncatedWebhook, RadarStatus, RadarThresholdChanges, RadarThresholds, RadarThresholdsAnswer, RadarTimelineEvent, RadarWebhook, RadarWebhookType, RecommendedAction, RuleAction, RuleResult, TowerAction, TowerAgent, TowerDecision, Verdict
+from ._types import Account, AtlasLookup, AtlasRegistration, BatchResult, DomainProof, BeaconCheck, Evaluation, PreflightRecord, PreflightReport, PreflightVerdict, RADAR_CONNECTORS, RADAR_DETECTORS, RADAR_EVENT_LABELS, RADAR_FLAGS, RADAR_INCIDENT_WEBHOOK_TYPES, RADAR_NOTICE_WEBHOOK_TYPES, RADAR_WEBHOOK_TYPES, RadarAction, RadarAllowanceWebhook, RadarCompactIncident, RadarCompactIncidents, RadarCompactResponses, RadarCompactStatus, RadarCompactSurfaces, RadarConnector, RadarConnectorQuietWebhook, RadarConnectorResumedWebhook, RadarConnectorStatus, RadarDecoy, RadarDelivery, RadarDetector, RadarEventLabels, RadarEvidence, RadarFlag, RadarIncident, RadarIncidentWebhook, RadarIngest, RadarLongLookTruncatedWebhook, RadarNoticeWebhook, RadarOktaDelivery, RadarResponseReport, RadarScanTruncatedWebhook, RadarStatus, RadarTable, RadarThresholdChanges, RadarThresholds, RadarThresholdsAnswer, RadarTimelineEvent, RadarWebhook, RadarWebhookType, RecommendedAction, RuleAction, RuleResult, TowerAction, TowerAgent, TowerDecision, Verdict
 
 __all__ = [
     "AsyncAtlas",
@@ -43,6 +44,11 @@ __all__ = [
     "Radar",
     "RadarAction",
     "RadarAllowanceWebhook",
+    "RadarCompactIncident",
+    "RadarCompactIncidents",
+    "RadarCompactResponses",
+    "RadarCompactStatus",
+    "RadarCompactSurfaces",
     "RadarConnector",
     "RadarConnectorQuietWebhook",
     "RadarConnectorResumedWebhook",
@@ -62,6 +68,7 @@ __all__ = [
     "RadarResponseReport",
     "RadarScanTruncatedWebhook",
     "RadarStatus",
+    "RadarTable",
     "RadarThresholdChanges",
     "RadarThresholds",
     "RadarThresholdsAnswer",
@@ -79,6 +86,8 @@ __all__ = [
     "__version__",
     "is_radar_incident_webhook",
     "is_radar_notice_webhook",
+    "looks_opaque",
     "read_radar_webhook",
+    "rows_to_objects",
     "verify_radar_webhook",
 ]

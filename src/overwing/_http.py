@@ -13,7 +13,7 @@ import httpx
 from ._errors import OverwingError
 
 DEFAULT_BASE_URL = "https://overwing.ai"
-SDK_VERSION = "0.12.0"
+SDK_VERSION = "0.13.0"
 _USER_AGENT = f"overwing-python/{SDK_VERSION}"
 
 HeadersHook = Callable[[httpx.Headers], None]
